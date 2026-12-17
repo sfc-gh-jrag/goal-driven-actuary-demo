@@ -1,0 +1,29 @@
+manifest_version: 2
+type: DCM_PROJECT
+default_target: DEV
+
+# Claims intake for the goal-driven actuary demo (YMB40475).
+# DEV writes to sandbox tables in INTAKE_DEV; PROD loads into the live sim (CORE.GD_CLAIMS).
+targets:
+  DEV:
+    account_identifier: SFSENORTHAMERICA-HCLS_DEMO
+    project_name: GOAL_DRIVEN_DEMO.CICD.GD_INTAKE_DEV
+    project_owner: GD_DCM_DEV
+    templating_config: DEV
+  PROD:
+    account_identifier: SFSENORTHAMERICA-HCLS_DEMO
+    project_name: GOAL_DRIVEN_DEMO.CICD.GD_INTAKE
+    project_owner: GD_DCM_PROD
+    templating_config: PROD
+
+templating:
+  defaults:
+    sfx: ""
+    sandbox: false
+  configurations:
+    DEV:
+      sfx: "_DEV"
+      sandbox: true
+    PROD:
+      sfx: ""
+      sandbox: false

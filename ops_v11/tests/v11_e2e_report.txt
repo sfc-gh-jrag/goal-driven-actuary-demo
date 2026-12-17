@@ -1,0 +1,30 @@
+== Day 0
+PASS ops reset
+PASS mirror empty at Day 0
+== Incident and options (v1 path)
+   Drafted 4 options at forward MLR 89.51 (floor 85)
+PASS options drafted at forward MLR 89.51
+== Chief Actuary recommends OPT-1 via MCP
+PASS queued RA-20261217-OPT-1 for UM Director
+PASS sim unchanged by a recommendation
+PASS agent cannot enable before human accepts
+== UM Director accepts in Plan Operations; agent enables via MCP
+PASS accepted in ops app
+PASS UM policy ACTIVE in Postgres
+== Mirror to Snowflake
+PASS policy mirrored in 58s
+== Next refresh (month-end closes)
+   close 1: MLR rolling 3m 88.53
+   close 2: MLR rolling 3m 87.59
+   close 3: MLR rolling 3m 86.85
+   close 4: MLR rolling 3m 86.1
+PASS OPT-1 applied from ops policy, effective 2027-01-01
+PASS one OPS_POLICY_SYNC event (idempotent across closes)
+PASS MLR closes match v1 (88.53/87.59/86.85/86.10)
+PASS MLR goal reflects the ops policy: 89.0 -> 86.1
+PASS GD_V_OPS_PIPELINE shows ENABLED -> ACTIVE -> APPLIED
+== Guardrail: an accepted below-floor action is still refused by the data layer
+PASS OPT-4 BLOCKED by 85% floor even though ops enabled it
+== Back to Day 0
+
+ALL PASS

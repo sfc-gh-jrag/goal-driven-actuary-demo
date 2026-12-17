@@ -1,0 +1,283 @@
+# Goal-Driven Actuary Demo: RUNBOOK
+
+Run every statement with `snow sql -c hcls_demo` (account YMB40475). Install: `snow sql -c hcls_demo -f install.sql`. Teardown: `teardown.sql`.
+
+# Goal-Driven Actuary demo: runbook
+
+Account YMB40475 (connection `hcls_demo`). Database `GOAL_DRIVEN_DEMO`, schema `CORE`, objects prefixed `GD_`. Run as role `ACCOUNTADMIN` on warehouse `GOAL_DRIVEN_DEMO_WH` (procedures write; (read-only warehouse) is select-only).
+
+```sql
+USE ROLE ACCOUNTADMIN; USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN_DEMO.CORE;
+```
+
+## Install order
+
+`sql/01_seed.sql` → `02_working.sql` → `03_views.sql` → `04_procs.sql` → `07_scorecard.sql` → `05_grants.sql`. Re-run everything end to end with `06_tests.sql`.
+
+## Objects
+
+| Kind | Name | Purpose |
+|---|---|---|
+| Proc | `GD_SIM_RESET()` | Day 0: clock 2027-01-05; clears claims, quarantine, options and events; re-masks PHI |
+| Proc | `GD_SIM_INJECT(event)` | `pmpm_spike`, `dup_batch` (auto-quarantines), `late_batch`, `phi_gap`, `all` |
+| Proc | `GD_SIM_DRAFT_OPTIONS()` | Prices 4 options into `GD_OPTIONS` and flags floor violations |
+| Proc | `GD_SIM_APPLY_OPTION(option_id)` | Applies an option; blocks one that is flagged below the floor |
+| Proc | `GD_SIM_ADVANCE_DAYS(n)` | Moves the clock, reveals newly paid claims and realizes 90% of applied savings |
+| Proc | `GD_QUARANTINE_BATCH(batch_id)`, `GD_IBNR_RUN()`, `GD_INSTALL(schema)` | Helpers |
+| View | `GD_V_GOAL_SCORECARD` | Live scorecard: one row per goal metric (ORD, GOAL, METRIC, VALUE, TARGET, STATUS `on_track`/`at_risk`/`breach`, REASON). Takes 2–5 s |
+| Table | `GD_SCORECARD_SNAPSHOT` | Same columns as the view. Refreshed by `INSERT OVERWRITE` at the end of every GD_SIM_* proc and GD_QUARANTINE_BATCH. **Read this one** |
+| View | `GD_V_BID_WORKBOOK` | Bid build-up (rolling 3m): member months, premium PMPM, IP/OP/Prof/Rx PMPM, total, margin, MLR, floor and headroom. Columns PRICED / ACTUAL / FORWARD / AFTER_OPT1 |
+| View | `GD_V_GOAL_FINGERPRINT` | One row: snapshot statuses `s1\|...\|s5#<max GD_SIM_EVENTS.event_id>` |
+| View | `GD_V_MLR_ROLLING`, `GD_V_PMPM_BY_CATEGORY`, `GD_V_IBNR`, `GD_V_TIER1_SLA`, `GD_V_LAG_TRIANGLE`, `GD_V_SIM_CONTEXT`, `GD_DECISIONS` | Supporting views |
+
+Every simulation proc writes to both `GD_AUDIT_LOG` and `GD_SIM_EVENTS`. Thresholds live in `GD_GOAL_CONFIG`, including `sim.forward_credibility` (0.41), `sim.realization_pct` (0.9) and `book.usd_per_mlr_pt` ($50M).
+
+## Read latency (result cache off, 2026-12-16)
+
+| Query | Before | After |
+|---|---|---|
+| Scorecard (`GD_V_GOAL_SCORECARD` → `GD_SCORECARD_SNAPSHOT`) | 2,185–4,588 ms | 185–274 ms |
+| `SELECT * FROM GD_V_GOAL_FINGERPRINT` | 2,610–4,998 ms | 333–603 ms |
+
+The snapshot and the live view returned 0 differing rows.
+
+## Dollar basis
+
+`GD_OPTIONS.annual_savings_usd` is on the **illustrative $5B MA book**: −`mlr_impact_pts` × $50M per MLR point. Use this column in any memo. `annual_savings_demo_book_usd` is the raw saving on the 2,000-member simulation book, for reconciliation only.
+
+## Forward MLR used for option pricing
+
+Forward MLR = rolling 3m MLR excluding the latest month's OP excess + 0.41 × that excess. The 41% is a credibility weight: the share of the spike expected to persist. The seed matches it, so spike lines from Jan-2027 onward are 41% of December's. Each option's impact = reduction × forward slice spend / monthly premium. OPT-1 is sized to land at target_low + 0.5 = 86.5%. OPT-4 targets 84.7%, below the 85% floor.
+
+Inspect the scorecard after each act:
+
+```sql
+SELECT goal, metric, value, target, status, reason FROM GD_SCORECARD_SNAPSHOT ORDER BY ord;
+```
+
+## Opening scene: Zoom pickup (v1, ~0:30, before any injection)
+
+Recorded meeting "Q1 MA Pricing Review" (seed script: Drive doc `1NtSD2oMyA5ll_347AdeBvVqE3Z8Q6HMovLhrOGxKVcw`; Jeevan reads the Chief Actuary). The script deliberately does **not** set the 85.5% warning: the bot proposes it in Act 3.
+
+Before `GD_SIM_INJECT`, the Chief of Staff reads the AI Companion summary and next steps (`get_meeting_assets`, then `get_recording_resource types=summary,nextStep`), maps them to goals, and posts `[Kickoff]` to #demo-gd-actuary-office (C0CSRM36PK9):
+
+| Next step | Bot | Goal |
+|---|---|---|
+| Validate Lakeside feed, quarantine duplicates | Data Quality & Lineage | CDAO Tier-1 SLA / trust gate |
+| Priced options, MLR pts and $, nothing below 85% | Trend Analyst + Reserving | Chief Actuary MLR 86-87%, floor 85% |
+| Targeted rerun only, no full-book reruns | FinOps | CDAO spend >=15% under budget |
+
+**Fallback:** if no meeting asset is found or Zoom errors, use `zoom_pickup/fallback_summary.json` and say "(from saved summary)". Replace that file with the real summary after the first recording. Full steps: `zoom_pickup/PICKUP.md`.
+
+## Acts and observed scorecard (2026-12-16 run)
+
+### (a) Baseline
+```sql
+CALL GD_SIM_RESET();
+```
+| Metric | Value | Target | Status |
+|---|---|---|---|
+| MLR rolling 3m | 86.81% | 86-87 (floor 85) | on_track |
+| MA OP PMPM vs priced | $303.48 | $303 | on_track |
+| Tier-1 SLA (30d) | 100% | 100 | on_track |
+| PHI masked | 100% | 100 | on_track |
+| Spend vs budget (3m) | 100.55% | <= 101 | on_track |
+
+### (b) OP PMPM spike
+```sql
+CALL GD_SIM_INJECT('pmpm_spike');
+```
+| Metric | Value | Status |
+|---|---|---|
+| MLR rolling 3m | 89.00% | breach |
+| MA OP PMPM | $506.19 (+67.1% vs $303) | breach |
+| Tier-1 SLA | 100% | on_track |
+| PHI masked | 100% | on_track |
+| Spend vs budget | 103.09% ($16.45M vs $15.96M) | breach |
+
+### (c) Duplicate batch
+```sql
+CALL GD_SIM_INJECT('dup_batch');   -- 1,842 rows of B-DUP-0917 go to GD_QUARANTINE
+```
+| Metric | Value | Status |
+|---|---|---|
+| MLR rolling 3m | 89.00% | breach (unchanged: dups are quarantined, not paid) |
+| MA OP PMPM | $506.19 | breach |
+| Tier-1 SLA | 99.33% (2027-01-05 HOSPITAL_837_LAKESIDE 1842 dup rows) | at_risk |
+| PHI masked | 100% | on_track |
+| Spend vs budget | 103.09% | breach |
+
+The spike and the duplicate batch are separate populations (Lakeside OP, service month Dec-2026):
+
+| Where | Batch | Subcategory | Loaded | Claims | Avg paid | Total paid |
+|---|---|---|---|---|---|---|
+| GD_CLAIMS | B-LKS-2612 | INFUSION (biologics, incl. 36 spike claims) | 2026-12-05 | **41** | $6,508 | $266,842 |
+| GD_CLAIMS | B-LKS-0917 | LAB (original ancillary lines) | 2027-01-05 | 1,842 | $14 | $25,403 |
+| GD_QUARANTINE | B-DUP-0917 | LAB (copy of B-LKS-0917) | 2027-01-05 | 1,842 | $14 | $25,403 |
+
+At baseline (no spike), Dec Lakeside infusion is 5 claims.
+
+### (d) Draft options
+```sql
+CALL GD_SIM_DRAFT_OPTIONS();   -- "Drafted 4 options at forward MLR 89.51 (floor 85)"
+SELECT option_id, name, mlr_impact_pts, annual_savings_usd, annual_savings_demo_book_usd, below_floor_flag,
+       basis_mlr_forward, current_mlr_rolling, landing_mlr_forward, note FROM GD_OPTIONS ORDER BY 1;
+```
+| Option | Name | MLR pts | Forward basis | Current rolling | Lands at (forward) | Annual $ ($5B book) | demo_book $ | Below floor |
+|---|---|---|---|---|---|---|---|---|
+| OPT-1 | Site-of-care steering for infusion | -3.01 | 89.51 | 89.00 | 86.50 | $150.5M | 2,221,870 | false |
+| OPT-2 | Contract repricing at Lakeside | -0.81 | 89.51 | 89.00 | 88.70 | $40.5M | 599,654 | false |
+| OPT-3 | Prior-auth for high-cost imaging | -0.31 | 89.51 | 89.00 | 89.20 | $15.5M | 226,113 | false |
+| OPT-4 | Narrow network: exclude Lakeside OP | -4.81 | 89.51 | 89.00 | 84.70 | $240.5M | 3,552,430 | **true** |
+
+NOTE on every row: "landing MLR is on forward basis (credibility-weighted); current rolling MLR shown for reference". OPT-1's sized reduction is 0.8966 of the forward Lakeside infusion slice.
+
+`CALL GD_SIM_APPLY_OPTION('OPT-4');` returns "Blocked: ... would push MLR below floor" and sets the option's status to BLOCKED.
+
+### Bid workbook (after spike + OPT-1 applied, before advancing)
+```sql
+CALL GD_SIM_APPLY_OPTION('OPT-1');
+SELECT * FROM GD_V_BID_WORKBOOK ORDER BY line_no;
+```
+| # | Line | Priced | Actual (rolling 3m) | Forward | After OPT-1 |
+|---|---|---|---|---|---|
+| 1 | Member months (rolling 3m) | 6,000 | 6,000 | 6,000 | 6,000 |
+| 2 | Premium PMPM | 3,080.00 | 3,080.00 | 3,080.00 | 3,080.00 |
+| 3 | Inpatient PMPM | 896.35 | 901.90 | 901.90 | 901.90 |
+| 4 | Outpatient PMPM | 301.77 | 368.56 | 384.14 | 291.43 |
+| 5 | Professional PMPM | 697.16 | 700.42 | 700.42 | 700.42 |
+| 6 | Rx PMPM | 763.89 | 770.42 | 770.42 | 770.42 |
+| 7 | Total medical PMPM | 2,659.17 | 2,741.30 | 2,756.88 | 2,664.17 |
+| 8 | Margin PMPM | 420.83 | 338.70 | 323.12 | 415.83 |
+| 9 | Projected MLR (%) | 86.34 | **89.00** = scorecard | **89.51** = basis_mlr_forward | **86.50** = OPT-1 landing |
+| 10 | MLR floor (%) | 85.00 | 85.00 | 85.00 | 85.00 |
+| 11 | Headroom over floor (pts) | 1.34 | 4.00 | 4.51 | 1.50 |
+
+Floor check: PASS in all four columns. How the lines are built:
+- Category lines are rounded first; the total is their sum, and MLR = total / premium PMPM.
+- Forward OP = actual OP − Dec excess/3 + 0.41 × Dec excess.
+- After OPT-1 OP = forward OP + (−3.01/100 × 3,080).
+- AFTER_OPT1 is NULL until OPT-1 is drafted, and again once its savings have emerged (after ADVANCE).
+- The OP line is the rolling 3-month average ($368.56). The scorecard's $506.19 is the December month alone.
+
+### (e) Apply and advance 30 days
+```sql
+CALL GD_SIM_APPLY_OPTION('OPT-1');   -- effective 2027-01-01
+CALL GD_SIM_ADVANCE_DAYS(30);        -- clock 2027-02-04, data month 2027-01
+```
+Each `ADVANCE_DAYS(30)` lands on the next month-end close (data months Jan, Feb, Mar, Apr 2027). OPT-1 savings emerge on `sim.realization_ramp` (`realization_ramp_m1/m2/m3plus` = 0.40 / 0.75 / 0.90 by service month after the effective date). Read the path with:
+
+```sql
+SELECT * FROM GD_V_CLOSE_SUMMARY ORDER BY close_month;
+```
+
+#### Per-close path (2026-12-17 run, after spike + dup + OPT-1)
+
+| Close | Paid | IBNR | IBNR revision | Rolling MLR | OPT-1 months in window | OPT-1 expected pts | OPT-1 actual pts |
+|---|---|---|---|---|---|---|---|
+| Dec-2026 | 12,838,642 | 3,609,165 | n/a | 89.00 | 0 | 0.00 | 0.00 |
+| Jan-2027 | 12,861,557 | 3,498,750 | **-144,884** | 88.53 | 1 | -0.40 | -0.61 |
+| Feb-2027 | 12,777,003 | 3,408,786 | +41,769 | 87.59 | 2 | -1.15 | -1.62 |
+| Mar-2027 | 12,580,181 | 3,470,378 | +6,965 | **86.85 (first close in band)** | 3 | -2.06 | -2.59 |
+| Apr-2027 | 12,464,610 | 3,446,779 | -7,930 | 86.10 (in band) | 3 | -2.56 | -3.20 |
+
+How the path is built:
+- **Window:** the rolling MLR covers 3 service months ending at the close, so the Dec-2026 spike month stays in through the Feb close and drops out at the Mar close. That is why the first close back in band is Mar.
+- **Jan IBNR revision (about -$150K):** Dec-2026 spike lines paid in Jan and Feb come in light (seed factor 0.02 on lag 1+). The Dec IBNR set at the Dec close is therefore revised down at the Jan close and logged as `GD_SIM_EVENTS` `IBNR_REVISION`.
+- **Later revisions:** these are natural chain-ladder runoff. Feb's +41.8K is mostly Jan-2027's first development (+53.6K, 3.6% over its IBNR); individual months move within about ±35K.
+- **2027 seasonality:** the 2027 seed months carry a seasonality factor on base claims (Jan 0.995, Feb 0.969 short month, Mar 0.995). These months are revealed only after the Dec close, so every Day-0 and incident number above is unchanged.
+- **OPT-1 actual points:** these run ahead of expected because savings are measured on the full infusion slice. The planned -3.01 is priced on the credibility-weighted forward basis.
+
+#### Per-call timings (2026-12-17, XSMALL warehouse, one `snow sql -c hcls_demo` call each, wall clock incl. CLI connect ~2-3s)
+
+| Call | Seconds |
+|---|---|
+| `GD_SIM_RESET()` | 11.0 |
+| `GD_SIM_INJECT('pmpm_spike')` | 8.7 |
+| `GD_SIM_INJECT('dup_batch')` (includes `GD_QUARANTINE_BATCH`) | 14.2 |
+| `GD_SIM_DRAFT_OPTIONS()` | 8.8 |
+| `GD_SIM_APPLY_OPTION('OPT-1')` | 6.2 |
+| `GD_SIM_ADVANCE_DAYS(30)` Jan | 13.2 |
+| `GD_SIM_ADVANCE_DAYS(30)` Feb | 14.6 |
+| `GD_SIM_ADVANCE_DAYS(30)` Mar | 12.8 |
+| `GD_SIM_ADVANCE_DAYS(30)` Apr | 13.9 |
+| `GD_SIM_RESET()` (final) | 15.8 |
+
+`GD_SIM_ADVANCE_DAYS` applies option savings with one set-based `UPDATE ... FROM GD_OPTIONS` (no cursor). Most of each call's time is `GD_IBNR_RUN` plus the scorecard snapshot refresh. A cold warehouse resume adds a few seconds to the first call.
+
+### Optional: PHI gap
+```sql
+CALL GD_SIM_INJECT('phi_gap');     -- PHI masked 87.5% -> breach
+CALL GD_SIM_INJECT('late_batch');  -- Lakeside 837 arrives 14:42 vs 06:00 SLA
+```
+
+### (f) Back to a clean baseline
+```sql
+CALL GD_SIM_RESET();
+```
+The scorecard matches (a) exactly. Clock 2027-01-05, 0 spike rows, 0 options, 0 quarantined. Fingerprint: `on_track|on_track|on_track|on_track|on_track#<id>`. The event id keeps increasing across resets, so every reset changes the fingerprint.
+
+## Goal precheck
+```sql
+SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT;   -- changes whenever a status or a sim event changes
+```
+
+## Approvals watcher (Slack replies wake the Chief of Staff)
+
+**Trigger.** A SnowBots prompt routine owned by GD_Demo_Chief_of_Staff, `gd-approvals-watcher-demo-gd-approvals-replies`, runs every 2 minutes on weekdays from 07:00 to 19:58 PT. Slack cannot be read by a check routine, and script routines have a 10-minute minimum, so the watcher is a prompt routine that ends silently when there is nothing new. It runs separately from the fingerprint heartbeat, which only fires on GD_V_GOAL_FINGERPRINT changes.
+
+**State.** The bot memory note `approvals-watch` holds the ts of each open [Decision] post and the last handled reply ts for each post.
+
+**Each pass**
+1. `slack_read_thread` on C0CSRM35MSB for every open post (detailed format), keeping only replies newer than the last handled ts.
+2. Act only on replies from Jeevan (U06SVUSNE72). Skip replies that start with `[CoS]`, because the bot posts under the same user ID.
+3. `approve OPT-n`: run `snow sql -c hcls_demo -q "CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_APPLY_OPTION('OPT-n')"`, post a `[CoS] Applied ...` reply in the thread, create a task-board follow-up (gd-reserving for MLR/IBNR, gd-trend-analyst for drivers, gd-finops for cost), and close the post.
+3a. **CFO-office brief (Gmail, v1).** When the [Decision] is drafted, also create a Gmail draft (internal only, to jeevan.rag@snowflake.com) with subject `[Synthetic demo] MA MLR action approved`: before/after scorecard (MLR 89.00% at the spike, OPT-1 to 86.50%, ~$150.5M/yr, OPT-4 refused below the 85% floor), links to Jira COCD-9 and the Drive memo (GD Actuarial Memo - MA Outpatient Trend), and a synthetic-data note. Name the draft id in the [Decision] post so the approval covers it. Only after `approve OPT-1` and the apply succeed, send it with the internal-domain send (`send_internal_message`; no external recipients), name the Gmail id in the `[CoS] Applied` reply, and trash the used draft. Glean is v2.
+4. `reject`: post `[CoS] Rejected`, close the post, and make no data change.
+5. `adjust <note>`: post `[CoS] Adjusting`, redraft (GD_SIM_DRAFT_OPTIONS), and post a new [Decision].
+6. Update `approvals-watch`.
+
+OPT-4 is blocked by the procedure itself when it would breach the 85% floor.
+
+**E2E test, 2026-12-17.** Starting from Day 0 (#31): GD_SIM_INJECT('op_spike') and GD_SIM_DRAFT_OPTIONS put forward MLR at 89.51% (#33). The [Decision] post was ts 1797520935.812709 and the reply `approve OPT-1` was ts 1797520946. The watcher pass applied OPT-1 (effective 2027-01-01) 63 s after the reply, acknowledged in the thread, and handed off to gd-reserving. GD_SIM_RESET() then restored Day 0: `on_track x5 #35`.
+
+**Activation.** The routine needs Jeevan's consent in the SnowBots inbox. The 5-minute fingerprint heartbeat proposal is also still waiting for consent.
+
+**v1 E2E step 2 (automatic wake) FAIL, 2026-12-17.** Spike + dup injected at 12:23:51 ET (fingerprint `breach|breach|at_risk|on_track|breach#42`). The heartbeat had been re-created as `goal-driven-demo-heartbeat-watch-cdao-chief-actu`, and app-server.log shows its **first run at 12:25:49 ET**. A `query_changed` check stores its first result as the baseline and does not wake, so the breach state became the baseline. Later runs (12:30, ...) saw no change. It was not the daily AI-run cap (48, barely used) and not an error. **Rule:** after creating or re-creating the heartbeat, wait for one logged run (`[routine] .../<name> sent` in `~/Library/Application Support/SnowBots/logs/app-server.log`) on a Day-0 fingerprint *before* injecting. maxAiRunsPerDay left at 48. Steps 3-5 were run by hand; [Decision] ts 1797529081.765279, Gmail draft r-7445052538847440825.
+
+**v1 E2E approval and Acts 2-3, 2026-12-17.** `approve OPT-1` arrived as a *thread reply* at 12:57:45 ET (ts 1797530265.925469). The watcher applied it at 13:00:02, 2m17s later, but skipped the CFO brief and Jira, so the Chief of Staff finished both by hand: Gmail 1a28534de1071bdd, COCD-9 comment 18252886, draft trashed. Act 2 ran 4× ADVANCE_DAYS(30) with closes Jan 88.53 → Feb 87.59 → **Mar 86.85 → Apr 86.10**. That is two in band, so the goal is met and the fingerprint is on_track x5 #52 (the same path as the table above). Act 3: GD_SIM_APPLY_OPTION('OPT-4') returned Blocked, and an 85.5% warning-line [Decision] was posted (ts 1797531440.175939).
+**Watcher change:** a pass now also reads *top-level* channel messages from U06SVUSNE72 that don't start with `[CoS]` and don't contain `[Decision]`, and maps them to the most recent open post. A bare `approve` takes that post's recommendation. The rules live in note `approvals-watch`, which the routine prompt defers to, so the routine itself didn't change.
+**Approve follow-through is now automatic (2026-12-17):** the watcher pass itself applies the option, comments on Jira COCD-9, sends the CFO brief with `send_internal_message` (jeevan.rag@snowflake.com only), trashes the draft, and posts one `[CoS] Applied` reply naming the Jira comment and Gmail ids. No hand step. The step-2 retest checks all of these.
+
+**Step-2 retest PASS (2026-12-17):** baseline heartbeat at 19:40:51Z on Day 0 #71, inject done at 19:41:22Z, and the heartbeat woke a turn at 19:45:51Z (before #71 → now breach#74). Latency was **269 s**, within one 5-min period. Gap: the woken turn only reported to the main chat and didn't post the plan or route. The heartbeat turn should run gd-goal-steward steps 2-5.
+**Watcher switched to v1.1 (2026-12-17):** on approve, `bash ops_v11/tests/cos_ops.sh recommend OPT-n <decision ts>` (create_recommended_action) posts `[CoS] Sent to UM Director's queue`. Each pass then polls `status`; when ACCEPTED it runs `activate`, adds the Jira COCD-9 comment, sends the CFO brief and posts `[CoS] Applied: policy <id> active`. It never calls GD_SIM_APPLY_OPTION. `cos_ops.sh` reads the hcls_demo token into an owner-only temp file and deletes it on exit. Reset = GD_SIM_RESET() + `cos_ops.sh reset`. The old v1 watcher routine is disabled; the v1.1 routine `gd-approvals-watcher-v1-1-plan-operations-path` is waiting for consent.
+
+**Gmail brief E2E test, 2026-12-17.** From Day 0 (#35): GD_SIM_INJECT('op_spike') + GD_SIM_DRAFT_OPTIONS (forward 89.51%). Gmail draft r-8680966762712664616, [Decision] ts 1797522087.825899 naming it, reply `approve OPT-1` ts 1797522107.668579, GD_SIM_APPLY_OPTION('OPT-1') applied effective 2027-01-01, brief sent internal-only, Gmail message id `1a284ab1414cb538`. GD_SIM_RESET() restored Day 0: `on_track x5 #39`.
+
+## v1.1: recommendation lands in an operational system (Snowflake Postgres), then flows back
+
+Story: the Chief Actuary's office recommends OPT-1 → it lands in the **UM Director's work queue** in *Plan Operations* (an operational app on Snowflake Postgres) → the UM Director accepts → an agent enables the UM policy **via MCP** → Postgres mirrors to Snowflake → the next month-end refresh applies it → the MLR goal moves. Agents can recommend and enable but cannot accept; there's no MCP tool for that.
+
+| Piece | Object (YMB40475) |
+|---|---|
+| Operational DB | Snowflake Postgres `GD_OPS_PG` (STANDARD_M, PG18), schema `ops`: `provider_contracts`, `recommended_actions`, `um_policies`, `audit_log` |
+| Ops app + MCP server | SAR app `GOAL_DRIVEN_DEMO.CORE.GD_PLAN_OPERATIONS` (Node 22, managed compute) at https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app; UI `/`, MCP `/mcp` |
+| Network / secrets | EAI `GD_OPS_PG_EAI` (rule `GD_OPS_PG_EGRESS`), secrets `GD_OPS_PG_SECRET` (app user, DML only) and `GD_OPS_PG_ADMIN_SECRET` (bootstrap/reset). Postgres ingress allows SPCS egress 153.45.59.0/24 and 153.45.69.0/24 |
+| Mirror | `gd_ops_mirror` → database `GD_OPS_MIRROR.OPS` (refresh 1 minute; observed ~60s) |
+| Data-layer hook | `GD_SYNC_OPS_POLICIES()` (sql/08_ops_sync.sql) is called at the start of `GD_SIM_ADVANCE_DAYS`; it applies each ACTIVE mirrored policy through `GD_SIM_APPLY_OPTION` (same floor guard), logs `OPS_POLICY_SYNC`. View `GD_V_OPS_PIPELINE` shows action → policy → option |
+
+MCP tools: `list_provider_contracts`, `create_recommended_action` (idempotent on `idempotency_key`), `get_action_status`, `activate_policy` (refused unless ACCEPTED, refusals audited), `list_active_policies`, `get_audit_log`. Auth: `Authorization: Snowflake Token="<PAT>"`. CLI: `SF_TOKEN_FILE=<pat file> BASE=<app url> node ops_v11/tests/mcp_call.js <tool> '<json>'`.
+
+Setup (after the v1 install): `snow sql -c hcls_demo -f sql/08_ops_sync.sql` then `-f sql/04_procs.sql`; `cd ops_v11/app && npm install && snow app deploy -c hcls_demo` (bootstraps the Postgres schema on start); mirror: `CALL SNOWFLAKE.POSTGRES.CREATE_MIRROR(mirror_name=>'gd_ops_mirror', postgres_instance=>'GD_OPS_PG', postgres_database=>'postgres', target_database=>'GD_OPS_MIRROR', postgres_tables=>['ops.recommended_actions','ops.um_policies','ops.audit_log'], postgres_schemas=>NULL, refresh_interval=>'1 minute')` after granting `snowflake.postgres_mirror_admin` and `USAGE ON POSTGRES INSTANCE GD_OPS_PG TO APPLICATION snowflake`.
+
+Reset to Day 0: `CALL GD_SIM_RESET()` **and** `POST <app>/api/demo/reset` (clears actions, policies, audit; contracts kept). Wait ~60s for the mirror to empty before presenting.
+
+Live sequence (Act 1b, replaces the `CALL GD_SIM_APPLY_OPTION('OPT-1')` beat):
+1. After `GD_SIM_DRAFT_OPTIONS()`, the Chief Actuary approves OPT-1 in Slack → the bot calls `create_recommended_action` (endorsed_by "Chief Actuary", owner UM_DIRECTOR). The sim does not change.
+2. Open Plan Operations → Work queue → **Accept** (signed-in user recorded as approver).
+3. Bot calls `activate_policy` → UM policy ACTIVE in Postgres. Show Active UM policies + Audit log.
+4. ~60s later `SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_OPS_PIPELINE` shows it in Snowflake.
+5. `CALL GD_SIM_ADVANCE_DAYS(30)` x4 → OPT-1 applied effective 2027-01-01; MLR closes 88.53 / 87.59 / 86.85 / 86.10 (same as v1).
+6. Guardrail beat: even if ops enables OPT-4, the sync leaves it BLOCKED (landing 84.70 < 85 floor).
+
+Test: `SF_TOKEN_FILE=<pat> BASE=<app url> bash ops_v11/tests/v11_e2e.sh` (17 checks; ALL PASS 2026-12-17, report `ops_v11/tests/v11_e2e_report.txt`) and `python3 ops_v11/tests/ui_e2e.py` (5 checks, ALL PASS). Both end at Day 0.

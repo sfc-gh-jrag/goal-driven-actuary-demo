@@ -1,0 +1,37 @@
+# Pull request to main: DCM plan against PROD, posted as a PR comment. A failed plan blocks the merge.
+name: "Intake DCM: plan PR against PROD"
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: ["main"]
+    paths: ["intake_dcm/**"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: dcm-plan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DCM_PROJECT_PATH: intake_dcm/
+  SNOWFLAKE_USER: SVC_GH_GD_PLAN
+
+jobs:
+  PLAN_PROD:
+    runs-on: ubuntu-latest
+    environment: PROD_PLAN          # OIDC subject for SVC_GH_GD_PLAN; no reviewers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: snowflakedb/snowflake-actions/dcm/plan@v3
+        with:
+          target: PROD
+          project-path: ${{ env.DCM_PROJECT_PATH }}
+          snowflake-user: ${{ env.SNOWFLAKE_USER }}
+          comment-on-pr: "true"

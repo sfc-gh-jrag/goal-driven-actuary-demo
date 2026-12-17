@@ -1,0 +1,46 @@
+# Merge to main: waits for the PROD environment approval, then plans, deploys (no drops) and runs
+# the data-quality expectations.
+name: "Intake DCM: deploy to PROD"
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["intake_dcm/**"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  DCM_PROJECT_PATH: intake_dcm/
+  SNOWFLAKE_USER: SVC_GH_GD_DEPLOY
+
+jobs:
+  PROD:
+    runs-on: ubuntu-latest
+    environment: PROD               # required reviewer = release owner; OIDC subject for SVC_GH_GD_DEPLOY
+    concurrency:
+      group: dcm-deploy-PROD
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: snowflakedb/snowflake-actions/dcm/plan@v3
+        with:
+          target: PROD
+          project-path: ${{ env.DCM_PROJECT_PATH }}
+          snowflake-user: ${{ env.SNOWFLAKE_USER }}
+          comment-on-pr: "true"
+      - uses: snowflakedb/snowflake-actions/dcm/deploy@v3
+        with:
+          target: PROD
+          project-path: ${{ env.DCM_PROJECT_PATH }}
+          snowflake-user: ${{ env.SNOWFLAKE_USER }}
+          allow-drops: "false"
+          comment-on-pr: "true"
+      - name: Data-quality expectations (snow dcm test)
+        working-directory: ${{ env.DCM_PROJECT_PATH }}
+        run: snow dcm test --target PROD -x

@@ -1,0 +1,14 @@
+{
+  "source": "interim-from-script",
+  "note": "Interim copy built from the seed script (Drive 1NtSD2oMyA5ll_347AdeBvVqE3Z8Q6HMovLhrOGxKVcw). Replace with the real AI Companion summary after the first recording; set source to zoom-ai-companion and fill meeting_id/uuid.",
+  "meeting_topic": "Q1 MA Pricing Review",
+  "meeting_id": null,
+  "meeting_uuid": null,
+  "captured_at": null,
+  "summary": "MA MLR is tracking about 89% rolling against a 2027 bid assumption of 86-87%. Outpatient is the driver: December about $506 PMPM vs $303 priced. Lakeside Health's infusion contract (percent of billed charges, 9.5% escalator) is the outlier. The CDAO asked for the Lakeside feed to be checked first after a duplicate load in early January. The Chief Actuary wants priced options by Friday with MLR impact in points and dollars, nothing below the 85% CMS floor. The CDAO ruled out full-book reruns to protect the 15%-under-budget spend goal. Dropping Lakeside is to be priced but is off the table if it breaks the floor.",
+  "next_steps": [
+    "Validate the Lakeside feed and quarantine duplicates (CDAO team).",
+    "Priced options for MA outpatient trend, with MLR points and $, nothing below 85% (Actuarial team).",
+    "Targeted rerun only; no full-book reruns (CDAO)."
+  ]
+}

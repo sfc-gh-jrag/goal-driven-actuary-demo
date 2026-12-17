@@ -1,0 +1,37 @@
+version: 2
+
+name: GD_PLAN_OPERATIONS
+database: GOAL_DRIVEN_DEMO
+schema: CORE
+query_warehouse: GOAL_DRIVEN_DEMO_WH
+label: Plan Operations (UM)
+description: Goal-driven actuary demo v1.1 - UM Director work queue and MCP server over Snowflake Postgres GD_OPS_PG
+
+compute_resource: MANAGED_COMPUTE_POOL
+min_instances: 1
+max_instances: 1
+
+environment_variables:
+  - name: PG_HOST
+    value: o5qcz63h5vghjbftren5zqqfw4.sfsenorthamerica-hcls-demo.us-west-2.aws.postgres.snowflake.app
+  - name: PG_DATABASE
+    value: postgres
+
+secrets:
+  - name: PG_APP
+    secret: GOAL_DRIVEN_DEMO.CORE.GD_OPS_PG_SECRET
+  - name: PG_ADMIN
+    secret: GOAL_DRIVEN_DEMO.CORE.GD_OPS_PG_ADMIN_SECRET
+
+external_access_integrations:
+  - GD_OPS_PG_EAI
+
+ignore:
+  - node_modules
+  - .env*
+
+install:
+  commands:
+    - [npm, ci]
+run:
+  command: [node, server.js]
