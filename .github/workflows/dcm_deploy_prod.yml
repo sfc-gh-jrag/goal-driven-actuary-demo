@@ -1,12 +1,14 @@
-# Merge to main: waits for the PROD environment approval, then plans, deploys (no drops) and runs
-# the data-quality expectations.
+# Release to PROD. Started by a release owner after the PR is merged ("Run workflow", PR number).
+# Two approval checks run first, because this personal repo has no required-reviewer environments:
+#   1. the person starting the run is a release owner (RELEASE_OWNERS)
+#   2. the PR is merged and was approved by a code owner (CODE_OWNERS) who is not its author
+# Then: DCM plan, deploy with drops blocked, and the data-quality expectations (snow dcm test).
 name: "Intake DCM: deploy to PROD"
 
 on:
-  push:
-    branches: ["main"]
-    paths: ["intake_dcm/**"]
   workflow_dispatch:
+    inputs:
+      pr_number: { description: "Merged pull request number to release", required: true }
 
 permissions:
   id-token: write
@@ -16,11 +18,36 @@ permissions:
 env:
   DCM_PROJECT_PATH: intake_dcm/
   SNOWFLAKE_USER: SVC_GH_GD_DEPLOY
+  RELEASE_OWNERS: "sfc-gh-jrag"
+  CODE_OWNERS: "sfc-gh-jrag"
 
 jobs:
-  PROD:
+  approvals:
     runs-on: ubuntu-latest
-    environment: PROD               # required reviewer = release owner; OIDC subject for SVC_GH_GD_DEPLOY
+    steps:
+      - name: Release owner and code-owner approval
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const releaseOwners = process.env.RELEASE_OWNERS.split(',').map(s => s.trim().toLowerCase());
+            const codeOwners = process.env.CODE_OWNERS.split(',').map(s => s.trim().toLowerCase());
+            const actor = context.actor.toLowerCase();
+            if (!releaseOwners.includes(actor)) core.setFailed(`${context.actor} is not a release owner; PROD release refused.`);
+            const pull_number = Number(core.getInput('pr', { required: false }) || '${{ inputs.pr_number }}');
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number });
+            if (!pr.merged) core.setFailed(`PR #${pull_number} is not merged.`);
+            const { data: reviews } = await github.rest.pulls.listReviews({ ...context.repo, pull_number });
+            const author = pr.user.login.toLowerCase();
+            const approvers = reviews.filter(r => r.state === 'APPROVED').map(r => r.user.login.toLowerCase());
+            const ok = approvers.filter(a => codeOwners.includes(a) && a !== author);
+            if (ok.length === 0) core.setFailed(`PR #${pull_number} has no approval from a code owner other than its author (${pr.user.login}).`);
+            else core.notice(`PR #${pull_number} by ${pr.user.login}, approved by ${ok.join(', ')}; release started by ${context.actor}.`);
+            await core.summary.addRaw(`Release of PR #${pull_number} (merge ${pr.merge_commit_sha}) approved by ${ok.join(', ') || 'nobody'}, started by ${context.actor}.`).write();
+
+  PROD:
+    needs: approvals
+    runs-on: ubuntu-latest
+    environment: PROD               # OIDC subject for SVC_GH_GD_DEPLOY
     concurrency:
       group: dcm-deploy-PROD
       cancel-in-progress: false
