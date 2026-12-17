@@ -43,13 +43,13 @@ CREATE NETWORK POLICY IF NOT EXISTS GD_GITHUB_ACTIONS_POLICY
 CREATE USER IF NOT EXISTS SVC_GH_GD_PLAN
   TYPE = SERVICE DEFAULT_ROLE = GD_DCM_PROD DEFAULT_WAREHOUSE = GOAL_DRIVEN_DEMO_WH
   WORKLOAD_IDENTITY = (TYPE = OIDC ISSUER = 'https://token.actions.githubusercontent.com'
-                       SUBJECT = 'repo:sfc-gh-jrag/goal-driven-actuary-demo:environment:PROD_PLAN')
+                       SUBJECT = 'repo:sfc-gh-jrag@167362158/goal-driven-actuary-demo@1501203595:environment:PROD_PLAN')
   NETWORK_POLICY = GD_GITHUB_ACTIONS_POLICY
   COMMENT = 'GitHub Actions: DCM plan on pull requests';
 CREATE USER IF NOT EXISTS SVC_GH_GD_DEPLOY
   TYPE = SERVICE DEFAULT_ROLE = GD_DCM_PROD DEFAULT_WAREHOUSE = GOAL_DRIVEN_DEMO_WH
   WORKLOAD_IDENTITY = (TYPE = OIDC ISSUER = 'https://token.actions.githubusercontent.com'
-                       SUBJECT = 'repo:sfc-gh-jrag/goal-driven-actuary-demo:environment:PROD')
+                       SUBJECT = 'repo:sfc-gh-jrag@167362158/goal-driven-actuary-demo@1501203595:environment:PROD')
   NETWORK_POLICY = GD_GITHUB_ACTIONS_POLICY
   COMMENT = 'GitHub Actions: DCM deploy to PROD after approval';
 GRANT ROLE GD_DCM_PROD TO USER SVC_GH_GD_PLAN;

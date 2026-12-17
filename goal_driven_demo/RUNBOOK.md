@@ -291,7 +291,7 @@ Two tracks for the duplicate batch: the **data fix** (quarantine the 1,842 lines
 | DCM project | `intake_dcm/` (manifest targets DEV → `GOAL_DRIVEN_DEMO.CICD.GD_INTAKE_DEV`, PROD → `GOAL_DRIVEN_DEMO.CICD.GD_INTAKE`), owners `GD_DCM_DEV` / `GD_DCM_PROD` |
 | Managed objects | schema `INTAKE[_DEV]`: `CLAIMS_INBOX`, `LOAD_INBOX_BATCH(batch_id)`, view `V_CLAIM_LINE_KEYS` with expectation `NO_DUPLICATE_CLAIM_LINES` (DUPLICATE_COUNT = 0). PROD loads into `CORE.GD_CLAIMS`; DEV into sandbox tables |
 | CI/CD | `.github/workflows/dcm_pr_plan.yml` (PR → `dcm/plan` on PROD, PR comment; env `PROD_PLAN`, user `SVC_GH_GD_PLAN`), `dcm_deploy_prod.yml` (merge → env `PROD` approval → plan, deploy with `allow-drops: false`, `snow dcm test`; user `SVC_GH_GD_DEPLOY`). Actions: `snowflakedb/snowflake-actions/dcm/*@v3` (preview) |
-| Auth | OIDC service users, subjects `repo:sfc-gh-jrag/goal-driven-actuary-demo:environment:PROD_PLAN` / `:PROD`; user-level network policy `GD_GITHUB_ACTIONS_POLICY` (`SNOWFLAKE.NETWORK_SECURITY.GITHUBACTIONS_GLOBAL`). Setup: `intake_dcm/setup/00_cicd_bootstrap.sql` |
+| Auth | OIDC service users, subjects `repo:sfc-gh-jrag@167362158/goal-driven-actuary-demo@1501203595:environment:PROD_PLAN` / `:PROD`; user-level network policy `GD_GITHUB_ACTIONS_POLICY` (`SNOWFLAKE.NETWORK_SECURITY.GITHUBACTIONS_GLOBAL`). Setup: `intake_dcm/setup/00_cicd_bootstrap.sql` |
 | Fix | branch `fix/intake-reject-duplicate-claim-lines`: plan = 1 procedure altered, 0 drops |
 
 Verified 2026-12-17 in DEV (`intake_dcm/setup/dev_repro.sql`): baseline loads all 1,842 duplicates and `snow dcm test` FAILS; with the fix it loads 0, quarantines 1,842 ("Rejected at intake") and the test PASSES. PROD baseline deployed (alias v0-baseline), test PASS.
