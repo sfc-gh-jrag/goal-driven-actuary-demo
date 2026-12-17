@@ -1,5 +1,5 @@
 -- One-time setup for the claims-intake DCM project and its GitHub Actions pipeline (YMB40475).
--- Run as ACCOUNTADMIN. Repo: sfc-gh-jrag/goal-driven-actuary-demo.
+-- Run as ACCOUNTADMIN. Repo: Snowflake-Solutions/goal-driven-actuary-demo.
 USE ROLE ACCOUNTADMIN;
 
 CREATE SCHEMA IF NOT EXISTS GOAL_DRIVEN_DEMO.CICD COMMENT = 'DCM project objects for the demo pipelines';
@@ -43,13 +43,13 @@ CREATE NETWORK POLICY IF NOT EXISTS GD_GITHUB_ACTIONS_POLICY
 CREATE USER IF NOT EXISTS SVC_GH_GD_PLAN
   TYPE = SERVICE DEFAULT_ROLE = GD_DCM_PROD DEFAULT_WAREHOUSE = GOAL_DRIVEN_DEMO_WH
   WORKLOAD_IDENTITY = (TYPE = OIDC ISSUER = 'https://token.actions.githubusercontent.com'
-                       SUBJECT = 'repo:sfc-gh-jrag/goal-driven-actuary-demo:environment:PROD_PLAN')
+                       SUBJECT = 'repo:Snowflake-Solutions/goal-driven-actuary-demo:environment:PROD_PLAN')
   NETWORK_POLICY = GD_GITHUB_ACTIONS_POLICY
   COMMENT = 'GitHub Actions: DCM plan on pull requests';
 CREATE USER IF NOT EXISTS SVC_GH_GD_DEPLOY
   TYPE = SERVICE DEFAULT_ROLE = GD_DCM_PROD DEFAULT_WAREHOUSE = GOAL_DRIVEN_DEMO_WH
   WORKLOAD_IDENTITY = (TYPE = OIDC ISSUER = 'https://token.actions.githubusercontent.com'
-                       SUBJECT = 'repo:sfc-gh-jrag/goal-driven-actuary-demo:environment:PROD')
+                       SUBJECT = 'repo:Snowflake-Solutions/goal-driven-actuary-demo:environment:PROD')
   NETWORK_POLICY = GD_GITHUB_ACTIONS_POLICY
   COMMENT = 'GitHub Actions: DCM deploy to PROD after approval';
 GRANT ROLE GD_DCM_PROD TO USER SVC_GH_GD_PLAN;

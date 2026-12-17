@@ -281,3 +281,20 @@ Live sequence (Act 1b, replaces the `CALL GD_SIM_APPLY_OPTION('OPT-1')` beat):
 6. Guardrail beat: even if ops enables OPT-4, the sync leaves it BLOCKED (landing 84.70 < 85 floor).
 
 Test: `SF_TOKEN_FILE=<pat> BASE=<app url> bash ops_v11/tests/v11_e2e.sh` (17 checks; ALL PASS 2026-12-17, report `ops_v11/tests/v11_e2e_report.txt`) and `python3 ops_v11/tests/ui_e2e.py` (5 checks, ALL PASS). Both end at Day 0.
+
+## v1.2: duplicate-claims code fix via PR, human approval and DCM CI/CD (in progress)
+
+Two tracks for the duplicate batch: the **data fix** (quarantine the 1,842 lines; Jira COCD-9, approved by the Claims Data Steward) and the **code fix** (intake must reject resubmitted claim lines; GitHub PR, approved by the code owner, deployed by CI/CD behind a PROD approval).
+
+| Piece | Object |
+|---|---|
+| DCM project | `intake_dcm/` (manifest targets DEV → `GOAL_DRIVEN_DEMO.CICD.GD_INTAKE_DEV`, PROD → `GOAL_DRIVEN_DEMO.CICD.GD_INTAKE`), owners `GD_DCM_DEV` / `GD_DCM_PROD` |
+| Managed objects | schema `INTAKE[_DEV]`: `CLAIMS_INBOX`, `LOAD_INBOX_BATCH(batch_id)`, view `V_CLAIM_LINE_KEYS` with expectation `NO_DUPLICATE_CLAIM_LINES` (DUPLICATE_COUNT = 0). PROD loads into `CORE.GD_CLAIMS`; DEV into sandbox tables |
+| CI/CD | `.github/workflows/dcm_pr_plan.yml` (PR → `dcm/plan` on PROD, PR comment; env `PROD_PLAN`, user `SVC_GH_GD_PLAN`), `dcm_deploy_prod.yml` (merge → env `PROD` approval → plan, deploy with `allow-drops: false`, `snow dcm test`; user `SVC_GH_GD_DEPLOY`). Actions: `snowflakedb/snowflake-actions/dcm/*@v3` (preview) |
+| Auth | OIDC service users, subjects `repo:sfc-gh-jrag/goal-driven-actuary-demo:environment:PROD_PLAN` / `:PROD`; user-level network policy `GD_GITHUB_ACTIONS_POLICY` (`SNOWFLAKE.NETWORK_SECURITY.GITHUBACTIONS_GLOBAL`). Setup: `intake_dcm/setup/00_cicd_bootstrap.sql` |
+| Fix | branch `fix/intake-reject-duplicate-claim-lines`: plan = 1 procedure altered, 0 drops |
+
+Verified 2026-12-17 in DEV (`intake_dcm/setup/dev_repro.sql`): baseline loads all 1,842 duplicates and `snow dcm test` FAILS; with the fix it loads 0, quarantines 1,842 ("Rejected at intake") and the test PASSES. PROD baseline deployed (alias v0-baseline), test PASS.
+
+Remaining: create the GitHub repo, environments `PROD_PLAN` and `PROD` (required reviewer), branch protection on `main` (PR + code-owner review + plan check), push, open the fix PR from the GD_Fixit_Engineer bot, approve → merge → approve PROD deploy → replay B-DUP-0917 into `INTAKE.CLAIMS_INBOX` and confirm it's rejected.
+Tip: `snow dcm` ignores `--role` for `create`; grant ownership of the project to the target's `project_owner` afterwards.
