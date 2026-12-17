@@ -1,9 +1,12 @@
-# Pull request to main: DCM plan against PROD, posted as a PR comment. A failed plan blocks the merge.
+# Pull request to main (and each merge): DCM plan against PROD, posted as a PR comment.
 name: "Intake DCM: plan PR against PROD"
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    branches: ["main"]
+    paths: ["intake_dcm/**"]
+  push:
     branches: ["main"]
     paths: ["intake_dcm/**"]
   workflow_dispatch:
