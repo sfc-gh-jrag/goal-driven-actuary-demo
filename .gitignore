@@ -1,4 +1,6 @@
 node_modules/
+goal_driven_demo/.demo_state/
+__pycache__/
 out/
 .env*
 *.pat

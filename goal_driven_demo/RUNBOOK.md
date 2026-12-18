@@ -298,3 +298,64 @@ Verified 2026-12-17 in DEV (`intake_dcm/setup/dev_repro.sql`): baseline loads al
 
 Remaining: create the GitHub repo, environments `PROD_PLAN` and `PROD` (required reviewer), branch protection on `main` (PR + code-owner review + plan check), push, open the fix PR from the GD_Fixit_Engineer bot, approve → merge → approve PROD deploy → replay B-DUP-0917 into `INTAKE.CLAIMS_INBOX` and confirm it's rejected.
 Tip: `snow dcm` ignores `--role` for `create`; grant ownership of the project to the target's `project_owner` afterwards.
+
+## Seamless E2E run (v1.1, one-command reset)
+
+All commands run from `goal_driven_demo/`. They need the `hcls_demo` connection, the SnowBots app running (local API http://localhost:8787, its Slack/Atlassian/Drive connectors connected) and Node + Playwright for the tests.
+
+| Script | What it does |
+|---|---|
+| `bash demo_reset.sh` | Dry run (default): lists what would be reset or deleted. Changes nothing |
+| `bash demo_reset.sh --yes` | Resets everything to Day 0, then runs VERIFY (PASS/FAIL table, exit 1 on a FAIL). ~2 min; idempotent |
+| `bash demo_reset.sh --verify` | VERIFY only |
+| `bash demo_preflight.sh` | Readiness checks, then VERIFY |
+| `bash approvals_watcher.sh start\|stop\|status\|log\|once` | Slack approval replies wake the Chief of Staff |
+
+**What reset touches, and nothing else** (scopes are hard-coded in `ops/demo_ops.py`):
+1. Sim: `CALL GD_SIM_RESET()`.
+2. Plan Ops: `POST /api/demo/reset`, then waits until `GD_OPS_MIRROR.OPS` has 0 actions and 0 policies (usually under 60 s).
+3. Slack: only #demo-gd-actuary-office C0CSRM36PK9, #demo-gd-approvals C0CSRM35MSB and #demo-gd-cdao-office C0CU1DXBHGQ. It deletes the Slack app's own messages, deletes user messages if a Slack user token is saved (see Blocked), and posts a `[GD Day 0] Demo reset` marker. VERIFY passes when nothing is newer than the marker.
+4. Jira: COCD issues labelled `gd-demo`, except the protected COCD-8 (epic) and COCD-9 (standing fixture the watcher comments on). The Jira MCP has no delete, so each issue is moved to Done and relabelled `gd-demo-archived`. COCD-9 is reopened to To Do if a run closed it; its comments stay.
+5. SnowBots tasks: in projects `Goal-Driven Actuary Demo` / `Goal_Driven_Healthcare_Demo`, only tasks created by a `gd-*` bot or by the watcher (`[GD run] ...`). Dev tasks created by Snowy or by you are kept. Tasks that are mid-turn are skipped.
+6. Drive: run-created memos (`GD Actuarial Memo ...` in the demo folder, not the Template) are moved to the trash, so they can be recovered. The three seeds (Completion Factors, Bid Workbook, Memo Template) are never written. VERIFY fails if any seed's modifiedTime moves past 2026-12-17T13:16:55Z.
+7. v1.2: empties `INTAKE.CLAIMS_INBOX`. DCM PROD is only checked (latest deployment must be `v0-baseline`) and is never rolled back automatically.
+8. Watcher: marks every existing #demo-gd-approvals message as seen.
+
+MCP calls (Jira, Drive) reuse the SnowBots connector OAuth tokens in `~/.snowflake/bots/mcp-oauth.json`. When an access token has expired, `ops/gd_mcp.py` refreshes it into `.demo_state/mcp_tokens.json` (0600) and never writes the SnowBots store. The gateway does not rotate refresh tokens (checked 2026-12-17).
+
+**Approvals watcher.** `ops/approvals_watcher.py` polls #demo-gd-approvals every 15 s with the Slack app token. A message from Jeevan (U06SVUSNE72) that starts with exactly `approve`, `reject` or `adjust` wakes the bot: either a thread reply on a [Decision] or a top-level message, which maps to the latest [Decision]. Messages starting with `[` and acks such as "Approved" are ignored, because the bots post as Jeevan too. The watcher then creates and starts a high-priority task `[GD run] Slack reply: ...` for gd-demo-chief-of-staff, which wakes it at once. The bot follows its `approvals-watch` note (v1.1: `cos_ops.sh recommend`). Each reply is handled once (`.demo_state/watcher.json`). Keep the 2-minute prompt routine disabled while the watcher runs, so a reply isn't handled twice (the `cos_ops.sh` idempotency key makes a double recommend harmless anyway).
+
+### Presenter steps
+
+1. **Reset**: `bash demo_reset.sh --yes` → `ALL PASS`, fingerprint `on_track x5`, MLR 86.81%, clock 2027-01-05.
+2. **Watcher**: `bash approvals_watcher.sh start` (once per session; `status` to check).
+3. **Preflight**: `bash demo_preflight.sh` → `ALL PASS`: connection YMB40475, warehouse, Plan Ops `/healthz` + MCP tools, mirror lag, 6/6 gd-* bots, fingerprint heartbeat enabled, watcher polling (<90 s), Slack + Jira auth, Day-0 data. If you (re)created the heartbeat, wait for one logged run on Day 0 before step 5 (see the step-2 FAIL note above).
+4. **Opening**: Zoom pickup → Chief of Staff posts `[Kickoff]` in #demo-gd-actuary-office.
+5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → MLR **89.00%** breach, OP PMPM $506.19 (+67%), SLA 99.33% at_risk, spend 103.09% breach. The heartbeat wakes the Chief of Staff within one 5-minute period. *(In PROD today, `dup_batch` still auto-quarantines; `GD_SP_REMEDIATE_BATCH` is v1.2 WIP and not installed. See Blocked.)*
+6. **Act 1, options**: the bots run `GD_SIM_DRAFT_OPTIONS()` → forward MLR **89.51%**; OPT-1 −3.01 pts lands **86.50%** (~$150.5M/yr); OPT-4 lands 84.70%, flagged below the 85% floor. The Chief of Staff posts `[Decision]` in #demo-gd-approvals.
+7. **Approve**: reply `approve OPT-1` in the [Decision] thread. Within ~15 s the watcher wakes the Chief of Staff, which queues **RA-<date>-OPT-1** in Plan Ops (endorsed by the Chief Actuary, owner UM_DIRECTOR) and replies in the thread. The sim does not change.
+8. **UM Director**: open Plan Operations → Work queue → **Accept**. Then the agent runs `activate_policy` (`bash ../ops_v11/tests/cos_ops.sh activate <action_id>`), and the policy goes ACTIVE in Postgres (Active UM policies + Audit log show it).
+9. **Flows back**: within ~60 s, `SELECT * FROM GD_V_OPS_PIPELINE` shows ENABLED → ACTIVE.
+10. **Act 2**: `CALL GD_SIM_ADVANCE_DAYS(30)` ×4 → closes **88.53 → 87.59 → 86.85 → 86.10** (Mar is the first close in band). OPT-1 is applied effective 2027-01-01, and the goal is on_track x5.
+11. **Act 3, guardrail**: `CALL GD_SIM_APPLY_OPTION('OPT-4')` → `Blocked: ... would push MLR below floor`. An enabled ops policy for OPT-4 stays BLOCKED too.
+12. **After**: `bash demo_reset.sh --yes` → `ALL PASS`. `bash approvals_watcher.sh stop` when done for the day.
+
+### Test record, 2026-12-17
+
+| Step | Result |
+|---|---|
+| `demo_reset.sh` dry run | OK: listed 10 demo-run tasks, 1 run memo, Slack counts, 0 Jira run issues; changed nothing |
+| `demo_reset.sh --yes` (from breach#75) | ALL PASS (11/11), 1m48s; mirror empty in 4 s |
+| `demo_preflight.sh` | ALL PASS (10/10 + 11/11) |
+| `ops_v11/tests/v11_e2e.sh` | ALL PASS (17 checks), closes 88.53/87.59/86.85/86.10, OPT-4 BLOCKED |
+| Live watcher run: [Decision] + `approve OPT-1` reply → watcher (15 s) → CoS bot → RA-20261218-OPT-1 QUEUED (~15 s) | PASS |
+| `ops_v11/tests/ui_e2e.py` (UM Director accepts in UI) | ALL PASS (5) |
+| activate → mirror → 4 closes | PASS: 88.53/87.59/86.85/86.10, OPT-4 Blocked, on_track x5 #110 |
+| Final `demo_reset.sh --yes` | ALL PASS (11/11) |
+
+The live watcher test posted the reply as the Slack app with `GD_APPROVER=U0CPNRN8NE7` and a `GD_TEST_NOTE`, because there is no Jeevan user token. In a real run the reply is Jeevan's own.
+
+### Blocked / to fix
+- **Slack history clear.** The Slack app token (`snowy_jeevan`) can delete only its own messages, but the bots post as Jeevan (U06SVUSNE72) through the Slack MCP, which has no delete tool. Fix: create a Slack user token for Jeevan with `chat:write` + `channels:history` and save it (one line) to `~/.config/gd-demo/slack_user_token` (chmod 600), or export `SLACK_USER_TOKEN`. Reset then deletes them. Until then, the Day-0 marker separates runs.
+- **Jira delete.** The Atlassian MCP has no delete, so run issues are closed and relabelled instead. Real deletion needs a Jira API token with Delete Issues permission on COCD.
+- **v1.2 not in PROD.** `GD_SP_REMEDIATE_BATCH` is missing in `GOAL_DRIVEN_DEMO.CORE`, and `dup_batch` still auto-quarantines. The v1.2 changes to `04_procs.sql`/`install.sql` are staged but not committed or installed.
