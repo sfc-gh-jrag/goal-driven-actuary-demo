@@ -68,6 +68,12 @@ Before `GD_SIM_INJECT`, the Chief of Staff reads the AI Companion summary and ne
 | Priced options, MLR pts and $, nothing below 85% | Trend Analyst + Reserving | Chief Actuary MLR 86-87%, floor 85% |
 | Targeted rerun only, no full-book reruns | FinOps | CDAO spend >=15% under budget |
 
+**v1.3: goals only after human approval.** At Day 0 the Chief of Staff has **no SnowBots goals**. After [Kickoff] it runs `demo_ops.py goal-proposals`, which posts one `[Goal proposal]` per goal in #demo-gd-approvals (from `zoom_pickup/goal_proposals.json`: target, guardrails, owner, cadence, bots). Two goals: **G1** Chief Actuary MLR 86-87%, floor 85%; **G2** CDAO trusted data on budget. The owner replies in each thread: `approve`, `adjust <change>` or `reject`. The approvals watcher starts a `[GD run] Goal approval` task. The CoS calls its goal tool (`goal_manage action=create`) with the args from `demo_ops.py goal-spec`, which writes the approver, reply ts and time, and source meeting into the goal (an adjustment goes into the target). It then acks with `demo_ops.py goal-ack`: `[CoS] Goal live ... | goal <id>`. `reject` creates no goal. If create were ever refused, the CoS falls back to `action=suggest`: the goal auto-starts with a Keep/Remove item in Jeevan's SnowBots inbox, max 3 a day.
+
+Feasibility, tested 2026-12-18: a CoS turn woken by a watcher-created task **can** create a real goal (createdBy user, home = CoS), so suggest wasn't needed. In 3 runs, goals appeared 35-40 s after the reply. Both the approve and the adjust paths worked; adjust "Tier-1 SLA 99.5%" was written into G2 and G2 checked against 99.5%.
+
+**Heartbeat starts the plan (v1.3).** A check routine passes only its **title** to the woken turn (`Check "<title>" changed` + before/now), and its prompt field is ignored. So the title of `goal-driven-demo-heartbeat-watch-cdao-chief-actu` carries the instruction: *Scorecard breached: run the goal plan (gd-goal-steward) now for the live approved [GD demo] goals ... Recovered to on_track: verify and close. No live goals: end silently.* The CoS core note and gd-goal-steward step 0 gate on live goals: `demo_ops.py goals`, then `goal-check` (each goal records the change), then post the plan and delegate. Reset restores the title, keeps the routine enabled and **runs it once**, so its baseline is the Day-0 fingerprint. That replaces the old "wait for one logged run" rule. Proven in 2 runs with no manual task: the plan was posted 238 s and 235 s after the inject.
+
 **Fallback:** if no meeting asset is found or Zoom errors, use `zoom_pickup/fallback_summary.json` and say "(from saved summary)". Replace that file with the real summary after the first recording. Full steps: `zoom_pickup/PICKUP.md`.
 
 ## Acts and observed scorecard (2026-12-16 run)
@@ -365,7 +371,8 @@ All commands run from `goal_driven_demo/`. They need the `hcls_demo` connection,
 5. SnowBots tasks: in projects `Goal-Driven Actuary Demo` / `Goal_Driven_Healthcare_Demo`, only tasks created by a `gd-*` bot or by the watcher (`[GD run] ...`). Dev tasks created by Snowy or by you are kept. Tasks that are mid-turn are skipped.
 6. Drive: run-created memos (`GD Actuarial Memo ...` in the demo folder, not the Template) are moved to the trash, so they can be recovered. The three seeds (Completion Factors, Bid Workbook, Memo Template) are never written. VERIFY fails if any seed's modifiedTime moves past 2026-12-17T13:16:55Z.
 7. v1.2: empties `INTAKE.CLAIMS_INBOX`, clears the `REMEDIATE_BATCH` audit rows, closes the open demo PR, deletes the fix branch, restores main's `intake_dcm/sources` to tag `demo-baseline` with a normal commit, and redeploys `demo-baseline` to DCM PROD when PROD has the fix (see "Rerunnable code fix"). Run issues such as the data incident are closed and relabelled by item 4.
-8. Watcher: marks every existing #demo-gd-approvals message as seen.
+8. Watcher: marks every existing #demo-gd-approvals message as seen. Replies to posts from before the reset are ignored (v1.3).
+9. Goals (v1.3): deletes every SnowBots goal owned by gd-demo-chief-of-staff and clears `.demo_state/goal_proposals.json`, restores the heartbeat title, keeps it enabled, and runs it once on the Day-0 fingerprint.
 
 MCP calls (Jira, Drive) reuse the SnowBots connector OAuth tokens in `~/.snowflake/bots/mcp-oauth.json`. When an access token has expired, `ops/gd_mcp.py` refreshes it into `.demo_state/mcp_tokens.json` (0600) and never writes the SnowBots store. The gateway does not rotate refresh tokens (checked 2026-12-17).
 
@@ -373,11 +380,12 @@ MCP calls (Jira, Drive) reuse the SnowBots connector OAuth tokens in `~/.snowfla
 
 ### Presenter steps
 
-1. **Reset**: `bash demo_reset.sh --yes` → `ALL PASS` (16 checks), fingerprint `on_track x5`, MLR 86.81%, clock 2027-01-05, PROD intake at `v0-baseline*`, no fix branch or open PR.
+1. **Reset**: `bash demo_reset.sh --yes` → `ALL PASS` (18 checks, incl. **no demo goals** and **heartbeat enabled + plan wake text + Day-0 baseline**), fingerprint `on_track x5`, MLR 86.81%, clock 2027-01-05, PROD intake at `v0-baseline*`, no fix branch or open PR.
 2. **Watcher**: `bash approvals_watcher.sh start` (once per session; `status` to check).
 3. **Preflight**: `bash demo_preflight.sh` → `ALL PASS`: connection YMB40475, warehouse, Plan Ops `/healthz` + MCP tools, mirror lag, 6/6 gd-* bots, fingerprint heartbeat enabled, watcher polling (<90 s), Slack + Jira auth, **GitHub (gh as sfc-gh-jrag, tags demo-baseline/demo-fix, workflows)**, **DCM PROD plan from demo-baseline = no changes**, then Day-0 data. If you (re)created the heartbeat, wait for one logged run on Day 0 before step 5 (see the step-2 FAIL note above).
-4. **Opening**: Zoom pickup → Chief of Staff posts `[Kickoff]` in #demo-gd-actuary-office.
-5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → `dup_batch (1842 lines loaded)`. MLR **89.23%** breach, OP PMPM **$527.41**, SLA 99.33% at_risk, spend 103.35% breach (the duplicates are still loaded). The heartbeat wakes the Chief of Staff within one 5-minute period, and it posts its plan in #demo-gd-actuary-office ("bad data or bad code?").
+4. **Opening**: ask the Chief of Staff to run the Zoom pickup → `[Kickoff]` in #demo-gd-actuary-office, then two `[Goal proposal]` posts (G1, G2) in #demo-gd-approvals. Show the Goals page: **no goals yet**.
+4a. **Approve the goals**: reply `approve` in each `[Goal proposal]` thread (or `adjust <change>`, e.g. `adjust Tier-1 SLA target 99.5%`). Within ~40 s each thread gets `[CoS] Goal live ... | goal <id>`, and the Goals page shows both, with the approver, time and meeting in the plan. Reply in the thread: a top-level reply maps only to the newest proposal.
+5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → `dup_batch (1842 lines loaded)`. MLR **89.23%** breach, OP PMPM **$527.41**, SLA 99.33% at_risk, spend 103.35% breach (the duplicates are still loaded). The heartbeat wakes the Chief of Staff within one 5-minute period (~4 min in tests), and **with no prompt from you** it posts its plan for the live goals G1/G2 in #demo-gd-actuary-office ("bad data or bad code?") and tasks the specialists. Each goal logs an `attention` check.
 6. **Act A, data fix in Jira** (~2 min): Data Quality runs `dq-incident` → Jira **COCD-n** `[Incident] Duplicate claims batch B-DUP-0917: 1,842 lines already loaded (Lakeside Health)`, a Bug under COCD-8 with the evidence. The Chief of Staff posts `[Decision] remediate B-DUP-0917 (Jira COCD-n)` in #demo-gd-approvals. **Reply `approve` in that thread** (you are the Claims Data Steward). About 60 s later Data Quality runs `remediate`: REMEDIATED, 1,842 removed, MLR **89.23 → 89.00**, OP **$527.41 → $506.19**, SLA 99.33 unchanged. COCD-n gets the before/after table and moves to **Done**, and the thread gets `[CoS] Remediated ...`. Show the Jira ticket.
 7. **Act B, code fix as a PR** (~2 min, runs alongside the next acts): Fix-it runs `fixit-pr COCD-n` → PR **#n** `fix(intake): reject claim lines already loaded instead of loading them twice (COCD-n)`, author github-actions[bot], opened in ~25 s and linked from COCD-n. About 45 s later the CI plan comment appears: `DCM Plan to PROD successful`, `ALTER PROCEDURE GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)`, `Planned 1 entity (0 to create, 1 to alter, 0 to drop)`. The Chief of Staff posts the PR link in #demo-gd-actuary-office.
 8. **Release** (you, as code owner and release owner, ~2 min): on PR #n click **Review changes → Approve**, then **Merge pull request**. In Actions → **Intake DCM: deploy to PROD** → Run workflow, `pr_number` = n. The `approvals` job checks that you are a release owner and that a code owner other than the author approved, then PROD runs plan → deploy (drops blocked) → **`snow dcm test` PASS** (1m45s in tests). Shortcut: `python3 ops/demo_ops.py release n`.
@@ -430,3 +438,19 @@ The live watcher test posted the reply as the Slack app with `GD_APPROVER=U0CPNR
 - **Task-started CoS turns have no Slack tool.** So the approve turn skipped its `[CoS]` thread ack. Fixed with `demo_ops.py say` (Slack app, demo channels only), referenced in the CoS core and approvals-watch notes and the watcher wake text; the follow-up turn used it.
 - **Red check on the bot PR.** The `pull_request`-event plan run on a github-actions[bot] PR ends `action_required`/`failure` with no log (GitHub doesn't run workflows for a token-authored PR without approval). The dispatched plan run succeeds and posts the plan comment. Cosmetic; say "the plan comment is the check" if anyone asks.
 - **install.sql drift (pre-existing).** `install.sql` lacks the v1.1 `GD_SYNC_OPS_POLICIES()` call in `GD_SIM_ADVANCE_DAYS`; the live proc comes from `sql/04_procs.sql`. Reinstall with `sql/*` in RUNBOOK order, not `install.sql` alone, when v1.1 is in use.
+
+### Test record, 2026-12-18 (v1.3: goals only after approval, heartbeat starts the plan)
+
+| Step | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Reset → VERIFY | ALL PASS (18) | ALL PASS (18) | ALL PASS (18) |
+| Preflight | ALL PASS | ALL PASS | ALL PASS |
+| Goals at Day 0 / after [Goal proposal] | 0 / 0 | 0 / 0 | 0 / 0 |
+| Approve G1 + approve/adjust G2 → goals live | 2 in ~35 s (adjust SLA 99.5%) | 2 in 40 s | 2 in 40 s (adjust spend 100.5%) |
+| Inject → plan posted by heartbeat, no manual task | ~4 min (old untitled heartbeat) | **238 s**, 4 specialist tasks | **235 s** |
+| Goals log the breach | attention x2 | attention x2 | attention x2 |
+| Act A remediation after approve | MLR 89.23 → 89.00, COCD-12 Done | ran (see note) | 106 s, COCD-14 |
+| Act B Fix-it PR | PR #4 | PR #5 | - |
+| Reset after run | ALL PASS, goals deleted | ALL PASS | ALL PASS |
+
+Note, run 2: the test harness replied `approve` to a leftover pre-reset `[TEST] [Decision]` (COCD-10), and the watcher acted on it. Fix: the watcher now ignores replies to posts at or before the last reset, and a top-level reply maps only to posts made since then. Approvals in runs 1-3 were posted by the Slack app with `GD_APPROVER=U0CPNRN8NE7` + `GD_TEST_NOTE` (no Jeevan user token).

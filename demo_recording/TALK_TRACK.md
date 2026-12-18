@@ -3,11 +3,13 @@
 Illustrative synthetic data on a $5B Medicare Advantage book. Voice: Kokoro af_heart.
 Say: "Cortex" = KOR-tex; MLR = M-L-R; PMPM = P-M-P-M; IBNR = I-B-N-R; CMS = C-M-S; CDAO = C-D-A-O.
 
-## 0. Where work starts (0:00-0:30) | Zoom recording "Q1 MA Pricing Review", AI Companion summary, then the [Kickoff] post in #demo-gd-actuary-office
-"It starts where work starts: a pricing review on Zoom. AI Companion captures the decisions, and the Chief of Staff turns them into goals."
+## 0. Where work starts (0:00-0:45) | Zoom recording "Q1 MA Pricing Review", AI Companion summary, [Kickoff] post, two [Goal proposal] posts in #demo-gd-approvals, the empty Goals page, the "approve" replies, then the Goals page with both goals live
+"It starts where work starts: a pricing review on Zoom. AI Companion captures the decisions, and the Chief of Staff turns them into proposed goals."
 "Three next steps come out of the meeting: check the Lakeside feed, bring priced options that never go below the eighty-five percent floor, and rerun only the slice you need. Each one lands with the bot that owns it."
+"But a bot doesn't get to decide what it's working toward. Each goal arrives as a proposal: the target, the guardrails, the owner, how often to check, and which bots do the work. Right now, nothing is watching."
+"The owner reads it and replies. One word: approve. Or adjust it, and the change goes into the goal. Only then does the goal go live, with who approved it, when, and which meeting it came from."
 
-## 1. Open (0:30-1:15) | SnowBots home, Goals page
+## 1. Open (0:45-1:15) | SnowBots home, Goals page
 "Every health plan runs on a handful of numbers. For Medicare Advantage, the big one is the medical loss ratio. On a five billion dollar book, one point of M-L-R is worth about fifty million dollars. So what if that number had a team watching it, all day, every day?"
 "Here's one goal, in plain English: keep MA M-L-R in the eighty-six to eighty-seven percent band, and never below the eighty-five percent C-M-S floor. Alongside it sits the C-D-A-O's goal: trusted, AI-ready data, on budget."
 

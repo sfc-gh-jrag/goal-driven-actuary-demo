@@ -95,8 +95,10 @@ def poll(state):
         if (float(m["ts"]) <= seen_after or m["ts"] in handled or m.get("user") != APPROVER
                 or not VERB.match(t) or t.startswith("[") or is_decision(m)):
             continue
-        if parent is None:  # top-level reply: map to the newest [Decision] posted before it
-            prior = [x for x in decisions if float(x["ts"]) < float(m["ts"])]
+        if parent is not None and float(parent["ts"]) <= seen_after:
+            log("skip", m["ts"], "reply to a post from before the last reset", parent["ts"]); handled.add(m["ts"]); continue
+        if parent is None:  # top-level reply: map to the newest [Decision] posted since the last reset
+            prior = [x for x in decisions if seen_after < float(x["ts"]) < float(m["ts"])]
             if not prior:
                 log("skip", m["ts"], "no [Decision] before it"); handled.add(m["ts"]); continue
             parent = prior[-1]

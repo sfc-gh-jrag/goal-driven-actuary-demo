@@ -76,6 +76,12 @@ GOAL_BOT = "gd-demo-chief-of-staff"
 PROPOSALS_FILE = os.path.join(HERE, "..", "zoom_pickup", "goal_proposals.json")
 PROPOSAL_TAG = "[Goal proposal]"
 APPROVALS_CH = "C0CSRM35MSB"
+# The check routine passes only its TITLE to the woken turn ('Check "<title>" changed' + before/now), so the
+# title carries the instruction. Reset restores it, keeps it enabled and runs it once so its baseline is Day 0.
+HEARTBEAT = "goal-driven-demo-heartbeat-watch-cdao-chief-actu"
+HEARTBEAT_TITLE = ("GD heartbeat. Scorecard breached: run the goal plan (gd-goal-steward) now for the live approved "
+                   "[GD demo] goals (demo_ops.py goals, then goal-check, then plan + delegate). Recovered to on_track: "
+                   "verify and close. No live goals: end silently")
 
 
 # ---------- helpers ----------
@@ -389,6 +395,32 @@ def goals_cmd():
     return 0
 
 
+def heartbeat():
+    _, r = http("GET", SNOWBOTS + f"/bots/{GOAL_BOT}/routines")
+    return next((x for x in r.get("routines", []) if x["name"] == HEARTBEAT), None)
+
+
+def heartbeat_day0(execute):
+    """Restore the heartbeat title + enabled, then run it once so its baseline is the Day-0 fingerprint."""
+    hb = heartbeat()
+    if not hb:
+        raise SystemExit(f"heartbeat routine {HEARTBEAT} missing: recreate it (RUNBOOK 'Goal precheck')")
+    fp = val("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT")
+    base = (hb.get("checkState") or {}).get("summary", "")
+    print(f"   {HEARTBEAT}: {'enabled' if hb.get('enabled') else 'DISABLED'}, title {'ok' if hb['title'] == HEARTBEAT_TITLE else 'OUTDATED'}, "
+          f"baseline {'= Day 0' if fp in base else 'stale'} ({fp})")
+    if not execute:
+        return
+    if hb["title"] != HEARTBEAT_TITLE or not hb.get("enabled"):
+        http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"title": HEARTBEAT_TITLE, "enabled": True})
+    if fp not in base:  # a run on the Day-0 fingerprint; with no goals the CoS ends silently
+        c, r = http("POST", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}/run", body={})
+        t0 = time.time()
+        while time.time() - t0 < 120 and fp not in ((heartbeat() or {}).get("checkState") or {}).get("summary", ""):
+            time.sleep(5)
+        print(f"   heartbeat baseline run: HTTP {c}, baseline now {'Day 0' if fp in ((heartbeat() or {}).get('checkState') or {}).get('summary', '') else 'NOT updated'}")
+
+
 def goal_check():
     """Heartbeat wake: start a check on each live demo goal, so every goal records the change itself."""
     live = [g for g in demo_goals() if g["status"] == "active"]
@@ -576,9 +608,7 @@ def reset(execute):
                     print("   delete failed", c, r)
         if execute:
             save_state("goal_proposals.json", {"posts": {}})
-        _, r = http("GET", SNOWBOTS + f"/bots/{GOAL_BOT}/routines")
-        hb = [x for x in r.get("routines", []) if x.get("kind") == "check"]
-        print("   heartbeat kept:", ", ".join(f"{x['name']} ({'enabled' if x.get('enabled') else 'DISABLED'})" for x in hb) or "none")
+        heartbeat_day0(execute)
 
     def watcher():
         step("8. Approvals watcher state")
@@ -712,12 +742,16 @@ def verify(prior_errors=()):
         return not g and not st, f"{len(g)} goals for {GOAL_BOT} (Day 0 = 0, created only after approval); {len(st)} proposals recorded"
 
     def c_heartbeat():
-        _, r = http("GET", SNOWBOTS + f"/bots/{GOAL_BOT}/routines")
-        hb = [x for x in r.get("routines", []) if x.get("kind") == "check" and x.get("enabled")]
-        return bool(hb), ", ".join(x["name"] for x in hb) or "no enabled fingerprint heartbeat"
+        hb = heartbeat()
+        fp = val("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT")
+        if not hb:
+            return False, f"{HEARTBEAT} missing"
+        ok_t, base = hb["title"] == HEARTBEAT_TITLE, fp in ((hb.get("checkState") or {}).get("summary", ""))
+        return bool(hb.get("enabled")) and ok_t and base, (f"{'enabled' if hb.get('enabled') else 'DISABLED'}; wake text "
+                f"{'starts the plan' if ok_t else 'OUTDATED'}; baseline {'= Day-0 ' + fp if base else 'not Day 0 (reset runs it once)'}")
 
     chk("v1.3 no demo goals before approval", c_goals)
-    chk("v1.3 fingerprint heartbeat enabled", c_heartbeat)
+    chk("v1.3 heartbeat: enabled, plan wake text, Day-0 baseline", c_heartbeat)
     return table(rows, prior_errors)
 
 
