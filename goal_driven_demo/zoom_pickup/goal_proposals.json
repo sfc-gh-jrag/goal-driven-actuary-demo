@@ -1,0 +1,28 @@
+{
+  "note": "Scene 0 goal proposals. The Chief of Staff posts one [Goal proposal] per entry after [Kickoff] (demo_ops.py goal-proposals) and creates the SnowBots goal only after the owner replies approve / adjust in that thread.",
+  "source_meeting": "Q1 MA Pricing Review (Zoom AI Companion next steps)",
+  "goals": [
+    {
+      "key": "G1",
+      "owner": "Chief Actuary",
+      "title": "[GD demo] Keep MA MLR in the 86-87% band, never below the 85% CMS floor",
+      "target": "MA MLR rolling 3m 86-87% by the 2027 bid; MA outpatient PMPM within 0.5 pts of priced ($303) before the Q1 close",
+      "guardrails": "Never recommend or apply an option that lands MLR below 85%. Never use quarantined data. Every option is priced in MLR pts and $ on the $5B book. A human approves every action",
+      "cadence": "0 9 * * 1-5",
+      "cadence_label": "weekdays 9:00, plus an instant wake when the scorecard fingerprint changes",
+      "bots": "Trend Analyst (drivers, options), Reserving (IBNR, MLR in $), Fix-it Engineer (apply after approval)",
+      "next_step": "Priced options with MLR pts and $, nothing below 85%"
+    },
+    {
+      "key": "G2",
+      "owner": "CDAO",
+      "title": "[GD demo] Trusted, AI-ready data on budget: Tier-1 SLA, PHI masked, spend 15% under",
+      "target": "Tier-1 SLA (30d) >= 99%, PHI masked 100%, spend vs budget <= 101% (3m) and >= 15% under budget for the year",
+      "guardrails": "Data fixes need the Claims Data Steward's approval and go through Jira. No full-book reruns; targeted slices only. Code changes go through a PR with code-owner and release-owner approval",
+      "cadence": "0 9 * * 1-5",
+      "cadence_label": "weekdays 9:00, plus an instant wake when the scorecard fingerprint changes",
+      "bots": "Data Quality & Lineage (feed checks, Jira incident), FinOps (targeted rerun), Fix-it Engineer (PR)",
+      "next_step": "Validate the Lakeside feed and quarantine duplicates; targeted rerun only"
+    }
+  ]
+}

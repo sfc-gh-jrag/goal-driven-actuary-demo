@@ -244,11 +244,11 @@ LEFT JOIN d ON d.d=a.business_date AND d.feed=a.feed_name;
 -- GD_V_GOAL_SCORECARD and GD_V_GOAL_FINGERPRINT live in 07_scorecard.sql
 
 CREATE OR REPLACE VIEW GOAL_DRIVEN_DEMO.CORE.GD_DECISIONS AS
-SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG WHERE action IN ('APPLY_OPTION','BLOCKED_APPLY','QUARANTINE_BATCH');
+SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG WHERE action IN ('APPLY_OPTION','BLOCKED_APPLY','QUARANTINE_BATCH','REMEDIATE_BATCH');
 
 -- ===== 04_procs =====
 -- Goal-Driven Actuary :: Phase 0 :: 04 procedures (SQL Scripting, idempotent)
--- Every GD_SIM_* proc and GD_QUARANTINE_BATCH ends by refreshing GD_SCORECARD_SNAPSHOT (created in 07_scorecard.sql)
+-- Every GD_SIM_* proc, GD_QUARANTINE_BATCH and GD_SP_REMEDIATE_BATCH ends by refreshing GD_SCORECARD_SNAPSHOT (created in 07_scorecard.sql)
 USE ROLE ACCOUNTADMIN; USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN_DEMO.CORE;
 
 CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_IBNR_RUN()
@@ -335,10 +335,10 @@ BEGIN
              allowed_amt, paid_amt, batch_id, load_ts, paid_amt
       FROM GOAL_DRIVEN_DEMO.CORE.GD_SEED_CLAIMS_INCIDENT WHERE kind='DUP' AND paid_month <= :dm;
     nd := SQLROWCOUNT;
-    INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'INJECT_DUP_BATCH', 'Batch B-DUP-0917: ' || :nd || ' duplicate lines';
-    -- duplicate detector: claim/line keys already loaded by another batch go straight to quarantine
-    CALL GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE_BATCH('B-DUP-0917') INTO :q;
-    msg := msg || 'dup_batch (' || :q || ') ';
+    INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'INJECT_DUP_BATCH', 'Batch B-DUP-0917: ' || :nd || ' duplicate lines loaded (ingest has no duplicate-batch guard)';
+    -- v1.2: the duplicates stay loaded (the system defect). Data Quality detects them, opens Jira, and after the
+    -- [Decision] approval calls GD_SP_REMEDIATE_BATCH. The intake guard ships separately via the Fix-it PR.
+    msg := msg || 'dup_batch (' || :nd || ' lines loaded) ';
   END IF;
   IF (:k IN ('phi_gap','all')) THEN
     UPDATE GOAL_DRIVEN_DEMO.CORE.GD_PHI_INVENTORY SET masked = FALSE
@@ -368,6 +368,52 @@ BEGIN
   CALL GOAL_DRIVEN_DEMO.CORE.GD_IBNR_RUN();
   INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
   RETURN 'Quarantined ' || :n || ' rows from ' || :BATCH_ID;
+END;
+$$;
+
+-- v1.2 operational maintenance (Jira, no code change): remove a duplicate batch after the [Decision] approval.
+-- Only lines whose claim_id+line_no were already loaded by another batch are removed, so a clean original
+-- (e.g. B-LKS-0917) is never touched. Quarantines them, audits before/after MLR and OP PMPM, reruns the
+-- current close (IBNR) and refreshes the scorecard. Idempotent: a second call removes 0 lines.
+CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH(BATCH_ID STRING)
+RETURNS VARIANT LANGUAGE SQL EXECUTE AS OWNER AS
+$$
+DECLARE
+  n INTEGER DEFAULT 0;
+  n_batch INTEGER DEFAULT 0;
+  orig STRING;
+  mlr_b FLOAT; mlr_a FLOAT; op_b FLOAT; op_a FLOAT; sla_b FLOAT; sla_a FLOAT;
+BEGIN
+  SELECT COUNT(*) INTO :n_batch FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id = :BATCH_ID;
+  SELECT MAX(IFF(ord=1,value,NULL)), MAX(IFF(ord=2,value,NULL)), MAX(IFF(ord=3,value,NULL)) INTO :mlr_b, :op_b, :sla_b
+    FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
+  CREATE OR REPLACE TEMPORARY TABLE GD_TMP_REMEDIATE AS
+    SELECT d.*, MIN(o.batch_id) original_batch FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS d
+    JOIN GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS o ON o.claim_id = d.claim_id AND o.line_no = d.line_no AND o.batch_id <> d.batch_id AND o.load_ts <= d.load_ts
+    WHERE d.batch_id = :BATCH_ID GROUP BY ALL;
+  SELECT COUNT(*), MIN(original_batch) INTO :n, :orig FROM GD_TMP_REMEDIATE;
+  IF (:n = 0) THEN
+    RETURN OBJECT_CONSTRUCT('batch_id', :BATCH_ID, 'status', 'NOTHING_TO_REMEDIATE', 'batch_rows_loaded', :n_batch, 'removed', 0);
+  END IF;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE
+    SELECT claim_id, line_no, member_id, service_month, paid_month, category, subcategory, provider_system,
+           allowed_amt, paid_amt, batch_id, load_ts, orig_paid_amt, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ,
+           'Remediated: duplicate of ' || original_batch || ' (approved [Decision])'
+    FROM GD_TMP_REMEDIATE;
+  DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS c USING GD_TMP_REMEDIATE r
+    WHERE c.batch_id = r.batch_id AND c.claim_id = r.claim_id AND c.line_no = r.line_no;
+  CALL GOAL_DRIVEN_DEMO.CORE.GD_IBNR_RUN();
+  INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
+  SELECT MAX(IFF(ord=1,value,NULL)), MAX(IFF(ord=2,value,NULL)), MAX(IFF(ord=3,value,NULL)) INTO :mlr_a, :op_a, :sla_a
+    FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, CURRENT_USER(), 'REMEDIATE_BATCH',
+    :BATCH_ID || ': ' || :n || ' duplicate lines of ' || :orig || ' quarantined; MLR ' || ROUND(:mlr_b,2) || ' -> ' || ROUND(:mlr_a,2) ||
+    '; OP PMPM ' || ROUND(:op_b,2) || ' -> ' || ROUND(:op_a,2);
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'REMEDIATE_BATCH',
+    :BATCH_ID || ': ' || :n || ' duplicate lines quarantined, close rerun';
+  RETURN OBJECT_CONSTRUCT('batch_id', :BATCH_ID, 'status', 'REMEDIATED', 'original_batch', :orig, 'removed', :n,
+    'mlr_before', ROUND(:mlr_b,2)::NUMBER(8,2), 'mlr_after', ROUND(:mlr_a,2)::NUMBER(8,2), 'op_pmpm_before', ROUND(:op_b,2)::NUMBER(8,2), 'op_pmpm_after', ROUND(:op_a,2)::NUMBER(8,2),
+    'sla_before', ROUND(:sla_b,2)::NUMBER(8,2), 'sla_after', ROUND(:sla_a,2)::NUMBER(8,2));
 END;
 $$;
 

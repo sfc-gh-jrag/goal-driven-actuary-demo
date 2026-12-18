@@ -4,8 +4,23 @@
   demo_ops.py reset [--yes]   dry run unless --yes; ends with verify
   demo_ops.py verify          PASS/FAIL table (exit 1 on any FAIL)
   demo_ops.py preflight       readiness checks before presenting
+  v1.2 acts (called by the bots, or by hand):
+  demo_ops.py dq-incident             Data Quality: detect B-DUP-0917, open the Jira data incident (prints key)
+  demo_ops.py remediate <KEY> [who]   Data Quality, after approval: GD_SP_REMEDIATE_BATCH, comment + resolve KEY
+  demo_ops.py fixit-pr <KEY>          Fix-it: rebuild the fix branch from tag demo-fix, open the PR (prints URL)
+  demo_ops.py release <PR>            Presenter shortcut: approve + merge PR, start the PROD deploy, wait
+  demo_ops.py replay                  Replay B-DUP-0917 into INTAKE.CLAIMS_INBOX (after the fix: all rejected)
+  demo_ops.py say <channel> <thread_ts|-> <text>   Post as the Slack app, only in the three demo channels
+                                      (for bot turns started from a task, which have no Slack tool)
+  scene 0, goals only after approval (v1.3):
+  demo_ops.py goal-proposals [meeting]          CoS, after [Kickoff]: one [Goal proposal] post per goal in #demo-gd-approvals
+  demo_ops.py goal-spec <G> <who> <reply_ts> [adjust text]   CoS, after approve/adjust: the exact goal_manage create args
+  demo_ops.py goal-ack <G> <approve|adjust|reject> <reply_ts> [goal_id] [who]   CoS: record + thread ack
+  demo_ops.py goals                              list the CoS demo goals and proposal state
+  demo_ops.py goal-check                         CoS on a heartbeat wake: start a check on each live demo goal
 
 Scope guards (hard-coded on purpose):
+  Goals  only goals owned by gd-demo-chief-of-staff (Day 0 = none; they exist only after approval)
   Slack  only the three #demo-gd-* channels below
   Jira   only COCD issues labelled gd-demo, never PROTECTED_JIRA
   Tasks  only tasks in the demo projects created by a gd-* bot or the watcher ("[GD run]")
@@ -43,6 +58,24 @@ DRIVE_SEEDS = {  # id -> name; modifiedTime at seeding (2026-12-17)
 }
 DRIVE_SEED_MTIME = "2026-12-17T13:16:55Z"
 DAY0 = {"clock": "2027-01-05", "mlr": 86.81}
+# v1.2 code-fix path. main's intake code and DCM PROD are reset to tag demo-baseline (buggy: no duplicate
+# guard); the Fix-it PR branch is rebuilt each run from tag demo-fix. main only moves forward by a normal
+# "Demo reset" commit, never a force-push. Those automated commits (reset, Fix-it bot) are unsigned on purpose:
+# they run unattended and are not Jeevan's own commits, so they don't use his hardware signing key.
+REPO_DIR = os.path.abspath(os.path.join(HERE, "..", ".."))
+GH_REPO = "sfc-gh-jrag/goal-driven-actuary-demo"
+FIX_BRANCH = "fix/intake-reject-duplicate-claim-lines"
+BASELINE_TAG, FIX_TAG = "demo-baseline", "demo-fix"
+INTAKE_SRC = "intake_dcm/sources"
+DCM_PROD = "GOAL_DRIVEN_DEMO.CICD.GD_INTAKE"
+GUARD_TEXT = "Rejected at intake"   # present in LOAD_INBOX_BATCH only once the fix is deployed
+DUP_BATCH = "B-DUP-0917"
+# v1.3 scene 0: Day 0 has NO SnowBots goals for the CoS. They are created only after the owner approves a
+# [Goal proposal] in #demo-gd-approvals. The fingerprint heartbeat routine stays enabled at Day 0.
+GOAL_BOT = "gd-demo-chief-of-staff"
+PROPOSALS_FILE = os.path.join(HERE, "..", "zoom_pickup", "goal_proposals.json")
+PROPOSAL_TAG = "[Goal proposal]"
+APPROVALS_CH = "C0CSRM35MSB"
 
 
 # ---------- helpers ----------
@@ -181,8 +214,190 @@ def mirror_counts():
     return int(r["A"]), int(r["P"])
 
 
+def git(*a, cwd=None, check=True):
+    r = subprocess.run(["git", *a], cwd=cwd or REPO_DIR, capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(f"git {' '.join(a)}: {(r.stderr or r.stdout).strip()[-300:]}")
+    return r.stdout.strip()
+
+
+def gh_env():
+    # gh reuses the GitHub credential git already has in the keychain; the token is never printed.
+    if not os.environ.get("GH_TOKEN"):
+        r = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n",
+                           capture_output=True, text=True)
+        tok = next((l[9:] for l in r.stdout.splitlines() if l.startswith("password=")), "")
+        if not tok:
+            raise RuntimeError("no GitHub credential in the git keychain helper")
+        os.environ["GH_TOKEN"] = tok
+    return os.environ
+
+
+def gh(*a, check=True):
+    exe = next((p for p in (os.path.expanduser("~/bin/gh"), "/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+                if os.path.exists(p)), "gh")
+    r = subprocess.run([exe, *a], capture_output=True, text=True, env=gh_env())
+    if check and r.returncode:
+        raise RuntimeError(f"gh {' '.join(a[:3])}: {(r.stderr or r.stdout).strip()[-300:]}")
+    return r.stdout.strip()
+
+
+def gh_json(*a):
+    out = gh(*a)
+    return json.loads(out) if out else None
+
+
+def open_fix_prs():
+    return gh_json("pr", "list", "-R", GH_REPO, "--state", "open", "--head", FIX_BRANCH,
+                   "--json", "number,url,title") or []
+
+
+def fix_branch_exists():
+    return bool(git("ls-remote", "--heads", "origin", FIX_BRANCH))
+
+
+def main_intake_is_baseline():
+    git("fetch", "-q", "--tags", "origin", "main")
+    return subprocess.run(["git", "diff", "--quiet", BASELINE_TAG, "origin/main", "--", INTAKE_SRC],
+                          cwd=REPO_DIR).returncode == 0
+
+
+def prod_proc_ddl():
+    return val("SELECT GET_DDL('PROCEDURE','GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)')") or ""
+
+
+def prod_deployments():
+    return sorted(sq(f"SHOW DEPLOYMENTS IN DCM PROJECT {DCM_PROD}"), key=lambda x: x["created_on"])
+
+
+def last_deployment():
+    d = prod_deployments()
+    return (d[-1].get("alias") or d[-1]["name"]) if d else None
+
+
+def dcm_from_tag(tag, cmd, label=None):
+    """Run snow dcm plan/deploy for PROD from the intake_dcm tree of a git tag (in a temp dir)."""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="gd-dcm-")
+    a = subprocess.run(f"git archive {tag} intake_dcm | tar -x -C '{tmp}'", shell=True, cwd=REPO_DIR,
+                       capture_output=True, text=True)
+    if a.returncode:
+        raise RuntimeError("git archive: " + a.stderr[-200:])
+    args = ["snow", "dcm", cmd, DCM_PROD, "--target", "PROD", "-c", CONN, "--role", "GD_DCM_PROD"]
+    if label:
+        args += ["--" + "alias", label]
+    r = subprocess.run(args, cwd=os.path.join(tmp, "intake_dcm"), capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"snow dcm {cmd}: {(r.stderr or r.stdout).strip()[-400:]}")
+    return r.stdout
+
+
 def step(title):
     print(f"\n== {title}", flush=True)
+
+
+# ---------- goals (scene 0) ----------
+def demo_goals(archived=False):
+    _, r = http("GET", SNOWBOTS + f"/goals?botId={GOAL_BOT}" + ("&archived=1" if archived else ""))
+    return [g for g in r.get("goals", []) if g.get("botId") == GOAL_BOT]
+
+
+def proposals():
+    return {g["key"]: g for g in json.load(open(PROPOSALS_FILE))["goals"]}
+
+
+def goal_proposals(meeting=None):
+    """Post one [Goal proposal] per goal in #demo-gd-approvals and record their ts. Idempotent per Day 0."""
+    spec = json.load(open(PROPOSALS_FILE))
+    st = load_state("goal_proposals.json", {"posts": {}})
+    meeting = meeting or spec["source_meeting"]
+    out = {}
+    for g in spec["goals"]:
+        if g["key"] in st["posts"]:
+            out[g["key"]] = st["posts"][g["key"]]["ts"]; continue
+        text = (f"{PROPOSAL_TAG} {g['key']}: {g['title']}\n<@U06SVUSNE72> ({g['owner']} goal) from {meeting}. "
+                "Nothing is watching this yet: the goal starts only after you approve it here.\n"
+                f"*Target:* {g['target']}\n*Guardrails:* {g['guardrails']}\n*Owner:* {g['owner']}\n"
+                f"*Cadence:* {g['cadence_label']}\n*Bots:* {g['bots']}\n"
+                f"*From next step:* {g['next_step']}\n"
+                "Reply in this thread: `approve`, `adjust <change>` or `reject`.")
+        r = slack("chat.postMessage", channel=APPROVALS_CH, text=text)
+        if not r.get("ok"):
+            raise SystemExit(f"post {g['key']}: {r.get('error')}")
+        st["posts"][g["key"]] = {"ts": r["ts"], "status": "PROPOSED", "meeting": meeting,
+                                 "posted_at": datetime.now(timezone.utc).isoformat()}
+        out[g["key"]] = r["ts"]
+    save_state("goal_proposals.json", st)
+    print(json.dumps({"channel": APPROVALS_CH, "proposals": out, "goals_now": len(demo_goals())}))
+    return 0
+
+
+def proposal_key_for(ts):
+    for k, v in load_state("goal_proposals.json", {"posts": {}})["posts"].items():
+        if v["ts"] == ts:
+            return k
+
+
+def goal_spec(key, who, reply_ts, adjust=None):
+    """Exact args for snowbots_goal_manage action=create, with the approval recorded in the goal."""
+    g = proposals()[key]
+    st = load_state("goal_proposals.json", {"posts": {}})["posts"].get(key, {})
+    at = datetime.fromtimestamp(float(reply_ts), timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ") if reply_ts else "?"
+    target = g["target"] + (f". Owner adjustment: {adjust}" if adjust else "")
+    approval = (f"Approved by {who} in #demo-gd-approvals (reply ts {reply_ts}, {at}) on [Goal proposal] "
+                f"{st.get('ts', '?')}; source meeting: {st.get('meeting', 'Q1 MA Pricing Review')}.")
+    print(json.dumps({
+        "action": "create", "type": "maintain", "title": g["title"], "cadence": g["cadence"],
+        "intent": f"{g['owner']} goal from the {st.get('meeting', 'Q1 MA Pricing Review')}: {target}. {approval}",
+        "criteria": f"Target: {target}. Guardrails: {g['guardrails']}. Owner: {g['owner']}. Bots: {g['bots']}. {approval}",
+        "strategy": ("Read GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT (snow sql -c hcls_demo, warehouse GOAL_DRIVEN_DEMO_WH) "
+                     "for this goal's metrics and report the outcome (baseline / unchanged / changed / attention / achieved) "
+                     "with the values. Do not post in Slack and do not create tasks from a goal check: the Chief of Staff's "
+                     "fingerprint heartbeat runs the plan (skill gd-goal-steward). Respect the guardrails above."),
+    }, indent=1))
+    return 0
+
+
+def goal_ack(key, verb, reply_ts, goal_id=None, who="Jeevan"):
+    st = load_state("goal_proposals.json", {"posts": {}})
+    p = st["posts"].get(key)
+    if not p:
+        raise SystemExit(f"no [Goal proposal] {key} posted since the last reset")
+    verb = verb.lower()
+    if verb in ("approve", "adjust"):
+        live = {g["id"]: g for g in demo_goals()}
+        if not goal_id or goal_id not in live:
+            raise SystemExit(f"goal {goal_id} is not live for {GOAL_BOT}; create it first (goal-spec), then ack")
+        text = (f"[CoS] Goal live ({ {'approve': 'approved', 'adjust': 'adjusted'}[verb]} by {who}, reply {reply_ts}): {live[goal_id]['title']} | goal {goal_id} | "
+                f"cadence {live[goal_id].get('plan', {}).get('cadenceLabel', '')} + fingerprint heartbeat")
+        p.update(status="LIVE", goal_id=goal_id, approved_by=who, reply_ts=reply_ts, verb=verb,
+                 approved_at=datetime.now(timezone.utc).isoformat())
+    elif verb == "reject":
+        text = f"[CoS] Rejected by {who} (reply {reply_ts}): no goal created for {key}."
+        p.update(status="REJECTED", reply_ts=reply_ts)
+    else:
+        raise SystemExit("verb must be approve, adjust or reject")
+    r = slack("chat.postMessage", channel=APPROVALS_CH, thread_ts=p["ts"], text=text)
+    save_state("goal_proposals.json", st)
+    print(json.dumps({"ok": r.get("ok"), "ack_ts": r.get("ts"), "key": key, "status": p["status"], "goal_id": goal_id}))
+    return 0 if r.get("ok") else 1
+
+
+def goals_cmd():
+    print(json.dumps({"goals": [{"id": g["id"], "title": g["title"], "status": g["status"]} for g in demo_goals()],
+                      "proposals": load_state("goal_proposals.json", {"posts": {}})["posts"]}, indent=1))
+    return 0
+
+
+def goal_check():
+    """Heartbeat wake: start a check on each live demo goal, so every goal records the change itself."""
+    live = [g for g in demo_goals() if g["status"] == "active"]
+    res = []
+    for g in live:
+        c, r = http("POST", SNOWBOTS + f"/goals/{g['id']}/check")
+        res.append({"id": g["id"], "title": g["title"][:60], "http": c})
+    print(json.dumps({"live_goals": len(live), "checks": res}))
+    return 0
 
 
 # ---------- reset ----------
@@ -306,14 +521,64 @@ def reset(execute):
             print(f"   seed {n}: modified {mt}{' TRASHED' if tr else ''}")
 
     def v12():
-        step("7. v1.2 intake (INTAKE.CLAIMS_INBOX, DCM PROD)")
+        step("7. v1.2 duplicate-claims story (remediation log, intake inbox, GitHub PR/branch/main, DCM PROD)")
         n = int(val("SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.INTAKE.CLAIMS_INBOX"))
-        print(f"   INTAKE.CLAIMS_INBOX rows: {n}")
+        nr = int(val("SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG WHERE action = 'REMEDIATE_BATCH'"))
+        print(f"   INTAKE.CLAIMS_INBOX rows: {n}; REMEDIATE_BATCH audit rows: {nr}")
         if execute and n:
             sq("DELETE FROM GOAL_DRIVEN_DEMO.INTAKE.CLAIMS_INBOX")
-        d = sq("SHOW DEPLOYMENTS IN DCM PROJECT GOAL_DRIVEN_DEMO.CICD.GD_INTAKE")
-        print(f"   DCM PROD deployments: {[x.get('alias') or x['name'] for x in d]} "
-              "(not rolled back automatically: redeploy v0-baseline by hand if a demo deployed the fix)")
+        if execute and nr:
+            sq("DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG WHERE action = 'REMEDIATE_BATCH'")
+        for p in open_fix_prs():
+            print(f"   close open demo PR #{p['number']} {p['title'][:60]}")
+            if execute:
+                gh("pr", "close", str(p["number"]), "-R", GH_REPO, "--comment",
+                   "Demo reset: closed so the next run can open it again.")
+        if fix_branch_exists():
+            print(f"   delete branch {FIX_BRANCH}")
+            if execute:
+                git("push", "-q", "origin", "--delete", FIX_BRANCH)
+        if main_intake_is_baseline():
+            print(f"   main {INTAKE_SRC} = {BASELINE_TAG}")
+        else:
+            print(f"   main {INTAKE_SRC} differs from {BASELINE_TAG}: restore it with a normal commit on main (no force-push)")
+            if execute:
+                import tempfile
+                wt = tempfile.mkdtemp(prefix="gd-main-")
+                git("worktree", "add", "-q", "--detach", wt, "origin/main")
+                try:
+                    git("checkout", BASELINE_TAG, "--", INTAKE_SRC, cwd=wt)
+                    git("-c", "commit.gpgsign=false", "-c", "user.name=GD demo reset", "-c", "user.email=jeevan.rag@snowflake.com", "commit", "-q",
+                        "-m", f"Demo reset: restore baseline claims intake ({BASELINE_TAG})",
+                        "-m", "The duplicate-claim-line guard comes back through the Fix-it PR in each demo run. "
+                              "Only intake_dcm/sources is reverted.", cwd=wt)
+                    git("push", "-q", "origin", "HEAD:main", cwd=wt)
+                finally:
+                    git("worktree", "remove", "--force", wt, check=False)
+                ff = subprocess.run(["git", "merge", "-q", "--ff-only", "origin/main"], cwd=REPO_DIR,
+                                    capture_output=True, text=True)
+                print("   pushed; local main", "fast-forwarded" if not ff.returncode else "not fast-forwarded (git pull)")
+        guard = GUARD_TEXT in prod_proc_ddl()
+        last = last_deployment()
+        print(f"   DCM PROD latest deployment {last}; LOAD_INBOX_BATCH {'HAS the fix' if guard else 'baseline (no guard)'}")
+        if execute and (guard or not str(last).startswith("v0-baseline")):
+            label = f"v0-baseline-reset-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+            dcm_from_tag(BASELINE_TAG, "deploy", label)
+            print(f"   redeployed {BASELINE_TAG} to PROD as {label}")
+
+    def goals():
+        step("9. SnowBots goals owned by " + GOAL_BOT + " (Day 0 = none) and [Goal proposal] state")
+        for g in demo_goals(archived=True):
+            print(f"   delete goal {g['id']} [{g['status']}] {g['title'][:70]}")
+            if execute:
+                c, r = http("DELETE", SNOWBOTS + "/goals/" + g["id"])
+                if c != 200:
+                    print("   delete failed", c, r)
+        if execute:
+            save_state("goal_proposals.json", {"posts": {}})
+        _, r = http("GET", SNOWBOTS + f"/bots/{GOAL_BOT}/routines")
+        hb = [x for x in r.get("routines", []) if x.get("kind") == "check"]
+        print("   heartbeat kept:", ", ".join(f"{x['name']} ({'enabled' if x.get('enabled') else 'DISABLED'})" for x in hb) or "none")
 
     def watcher():
         step("8. Approvals watcher state")
@@ -322,7 +587,7 @@ def reset(execute):
             save_state("watcher.json", {"seen_after": f"{time.time():.6f}", "handled": []})
 
     for name, fn in [("sim", sim), ("ops", ops), ("slack", slack_clear), ("jira", jira_clean),
-                     ("tasks", task_clean), ("drive", drive_clean), ("v1.2", v12), ("watcher", watcher)]:
+                     ("tasks", task_clean), ("drive", drive_clean), ("v1.2", v12), ("watcher", watcher), ("goals", goals)]:
         guard(name, fn)
     if execute:
         save_state("last_reset.json", {"at": datetime.now(timezone.utc).isoformat(), "errors": errors})
@@ -397,9 +662,33 @@ def verify(prior_errors=()):
         return n == 0, f"{n} rows"
 
     def c_dcm():
-        d = sq("SHOW DEPLOYMENTS IN DCM PROJECT GOAL_DRIVEN_DEMO.CICD.GD_INTAKE")
-        last = max(d, key=lambda x: x["created_on"]) if d else {}
-        return last.get("alias") == "v0-baseline", f"latest PROD deployment {last.get('alias') or last.get('name')}"
+        last, guard = last_deployment(), GUARD_TEXT in prod_proc_ddl()
+        return (str(last).startswith("v0-baseline") and not guard,
+                f"latest PROD deployment {last}; LOAD_INBOX_BATCH {'HAS the fix' if guard else 'baseline'}")
+
+    def c_remlog():
+        r = sq("SELECT (SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG WHERE action='REMEDIATE_BATCH') a, "
+               "(SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id='B-DUP-0917') d, "
+               "(SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.INFORMATION_SCHEMA.PROCEDURES WHERE procedure_schema='CORE' "
+               "AND procedure_name='GD_SP_REMEDIATE_BATCH') p")[0]
+        return (int(r["A"]) == 0 and int(r["D"]) == 0 and int(r["P"]) == 1,
+                f"{r['A']} REMEDIATE_BATCH audit rows, {r['D']} B-DUP-0917 rows loaded, GD_SP_REMEDIATE_BATCH installed: {int(r['P']) == 1}")
+
+    def c_jira_fix():
+        arch = jira_issues('project = COCD AND labels = "gd-demo-archived" AND statusCategory != Done')
+        return not arch, f"{len(arch)} archived run issues not Done"
+
+    def c_pr():
+        prs = open_fix_prs()
+        return not prs, f"{len(prs)} open PRs from {FIX_BRANCH}" + (f" (#{prs[0]['number']})" if prs else "")
+
+    def c_branch():
+        e = fix_branch_exists()
+        return not e, f"{FIX_BRANCH} {'EXISTS' if e else 'absent'}"
+
+    def c_main():
+        ok = main_intake_is_baseline()
+        return ok, f"origin/main {INTAKE_SRC} {'=' if ok else 'differs from'} tag {BASELINE_TAG}"
 
     chk("Sim at Day 0", c_sim)
     chk("Plan Ops Postgres empty", c_ops)
@@ -411,6 +700,24 @@ def verify(prior_errors=()):
     chk("Drive run memos / seeds", c_drive)
     chk("v1.2 INTAKE.CLAIMS_INBOX", c_inbox)
     chk("v1.2 DCM PROD baseline", c_dcm)
+    chk("v1.2 remediation log cleared", c_remlog)
+    chk("v1.2 Jira data-fix issues closed", c_jira_fix)
+    chk("v1.2 no open demo PR", c_pr)
+    chk("v1.2 no fix branch", c_branch)
+    chk("v1.2 main intake = baseline", c_main)
+
+    def c_goals():
+        g = demo_goals(archived=True)
+        st = load_state("goal_proposals.json", {"posts": {}})["posts"]
+        return not g and not st, f"{len(g)} goals for {GOAL_BOT} (Day 0 = 0, created only after approval); {len(st)} proposals recorded"
+
+    def c_heartbeat():
+        _, r = http("GET", SNOWBOTS + f"/bots/{GOAL_BOT}/routines")
+        hb = [x for x in r.get("routines", []) if x.get("kind") == "check" and x.get("enabled")]
+        return bool(hb), ", ".join(x["name"] for x in hb) or "no enabled fingerprint heartbeat"
+
+    chk("v1.3 no demo goals before approval", c_goals)
+    chk("v1.3 fingerprint heartbeat enabled", c_heartbeat)
     return table(rows, prior_errors)
 
 
@@ -424,6 +731,188 @@ def table(rows, notes=()):
         print("note:", n)
     print("\nALL PASS" if not fails else f"\n{fails} FAIL")
     return 1 if fails else 0
+
+
+# ---------- v1.2 acts ----------
+CORE = "GOAL_DRIVEN_DEMO.CORE"
+JIRA_BROWSE = "https://snowflakecomputing.atlassian.net/browse/"
+
+
+def scorecard():
+    r = sq(f"SELECT ord, value, status FROM {CORE}.GD_SCORECARD_SNAPSHOT ORDER BY ord")
+    return {int(x["ORD"]): (float(x["VALUE"]), x["STATUS"]) for x in r}
+
+
+def dq_incident():
+    """Data Quality: detect the duplicate batch and open (or reuse) the Jira data incident. Prints JSON."""
+    ev = sq(f"""SELECT d.batch_id dup_batch, MIN(o.batch_id) original_batch, COUNT(*) dup_lines,
+                ROUND(SUM(d.paid_amt)) dup_paid, MIN(d.provider_system) feed, MIN(d.subcategory) sub,
+                ARRAY_TO_STRING(ARRAY_SLICE(ARRAY_AGG(d.claim_id || '-' || d.line_no) WITHIN GROUP (ORDER BY d.claim_id), 0, 3), ', ') "SAMPLE"
+              FROM {CORE}.GD_CLAIMS d JOIN {CORE}.GD_CLAIMS o
+                ON o.claim_id = d.claim_id AND o.line_no = d.line_no AND o.batch_id <> d.batch_id AND o.load_ts <= d.load_ts
+              WHERE d.batch_id = '{DUP_BATCH}' GROUP BY 1""")
+    if not ev:
+        raise SystemExit(f"no duplicate lines of {DUP_BATCH} are loaded (inject dup_batch first, or it is already remediated)")
+    e = ev[0]
+    sc = scorecard()
+    found = jira_issues(f'project = COCD AND labels = "gd-demo" AND summary ~ "{DUP_BATCH}" AND statusCategory != Done')
+    if found:
+        k = found[0]["key"]
+        print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": True, "dup_lines": int(e["DUP_LINES"])}))
+        return 0
+    desc = (f"**Synthetic demo data.** Opened by GD_Data_Quality_Lineage.\n\n"
+            f"Batch **{DUP_BATCH}** ({e['FEED']}, {e['SUB']}) loaded **{int(e['DUP_LINES']):,}** claim lines whose "
+            f"claim_id + line_no were already loaded by the clean original **{e['ORIGINAL_BATCH']}**. "
+            f"Paid on the copies: ${int(e['DUP_PAID']):,}. Sample keys: {e['SAMPLE']}.\n\n"
+            f"**Impact now:** rolling MLR {sc[1][0]:.2f}% ({sc[1][1]}), MA OP PMPM ${sc[2][0]:.2f} ({sc[2][1]}), "
+            f"Tier-1 SLA {sc[3][0]:.2f}% ({sc[3][1]}). Without the copies: MLR 89.00%, OP PMPM $506.19.\n\n"
+            "**Evidence SQL:** `SELECT claim_id, line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*) > 1`\n\n"
+            f"**Proposed fix (operational maintenance, no code change):** `CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('{DUP_BATCH}')` "
+            f"quarantines only the copies; {e['ORIGINAL_BATCH']} is never touched. "
+            "**Needs approval from the Claims Data Steward** via the [Decision] in #demo-gd-approvals.\n\n"
+            "**Root-cause follow-up:** intake let a duplicate batch in; GD_Fixit_Engineer raises the intake guard as a GitHub PR.")
+    r = jira("createJiraIssue", {"projectKey": "COCD", "issueTypeName": "Bug",
+                                 "summary": f"[Incident] Duplicate claims batch {DUP_BATCH}: {int(e['DUP_LINES']):,} lines already loaded ({e['FEED']})",
+                                 "description": desc, "contentFormat": "markdown",
+                                 "additional_fields": {"parent": {"key": "COCD-8"}, "labels": ["gd-demo", "gd-data-incident"]}})
+    k = r["key"]
+    print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": False, "dup_lines": int(e["DUP_LINES"]),
+                      "original_batch": e["ORIGINAL_BATCH"], "mlr_now": sc[1][0], "op_pmpm_now": sc[2][0]}))
+    return 0
+
+
+def remediate(key, approval="Claims Data Steward approved the [Decision] in #demo-gd-approvals"):
+    """Data Quality, only after the approval: run the remediation proc, comment the result, resolve the issue."""
+    if not key.startswith("COCD-") or key in PROTECTED_JIRA:
+        raise SystemExit(f"refusing to resolve {key}: pass the data-incident key")
+    out = val(f"CALL {CORE}.GD_SP_REMEDIATE_BATCH('{DUP_BATCH}')")
+    r = json.loads(out) if isinstance(out, str) else out
+    body = (f"[gd-demo] **Remediated** after approval: {approval}.\n\n"
+            f"`CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('{DUP_BATCH}')` → **{r['status']}**")
+    if r["status"] == "REMEDIATED":
+        body += (f", {r['removed']:,} duplicate lines of {r['original_batch']} quarantined, close rerun.\n\n"
+                 f"| Metric | Before | After |\n|---|---|---|\n| Rolling MLR | {r['mlr_before']}% | {r['mlr_after']}% |\n"
+                 f"| MA OP PMPM | ${r['op_pmpm_before']} | ${r['op_pmpm_after']} |\n| Tier-1 SLA | {r['sla_before']}% | {r['sla_after']}% |\n\n"
+                 "The spike remains; the MLR options are priced on the clean data. No code changed. "
+                 "Root-cause follow-up: the Fix-it intake PR.")
+    c = jira("addCommentToJiraIssue", {"issueIdOrKey": key, "commentBody": body, "contentFormat": "markdown"})
+    tr = jira("getTransitionsForJiraIssue", {"issueIdOrKey": key}).get("transitions", [])
+    done = next((t for t in tr if t["to"]["statusCategory"]["key"] == "done"), None)
+    if done:
+        jira("transitionJiraIssue", {"issueIdOrKey": key, "transition": {"id": done["id"]}})
+    print(json.dumps({**r, "jira": key, "comment_id": c.get("id"), "resolved": bool(done)}, default=str))
+    return 0
+
+
+def fixit_pr(key):
+    """Fix-it: rebuild the fix branch on top of main from tag demo-fix and open the PR via fixit_open_pr.yml."""
+    prs = open_fix_prs()
+    if prs:
+        print(json.dumps({"pr": prs[0]["number"], "url": prs[0]["url"], "reused": True})); return 0
+    import tempfile
+    git("fetch", "-q", "--tags", "origin", "main")
+    wt = tempfile.mkdtemp(prefix="gd-fix-")
+    git("worktree", "add", "-q", "--detach", wt, "origin/main")
+    try:
+        git("checkout", FIX_TAG, "--", INTAKE_SRC, cwd=wt)
+        if not git("status", "--porcelain", cwd=wt):
+            raise SystemExit("main already has the intake fix: run demo_reset.sh --yes first")
+        git("-c", "commit.gpgsign=false", "-c", "user.name=GD_Fixit_Engineer", "-c", "user.email=jeevan.rag@snowflake.com", "commit", "-q",
+            "-m", f"fix(intake): reject claim lines already loaded instead of loading them twice ({key})",
+            "-m", "LOAD_INBOX_BATCH now quarantines a claim line (claim_id + line_no) that is already in claims or "
+                  "repeated in the batch. Test: DCM expectation NO_DUPLICATE_CLAIM_LINES (snow dcm test) and "
+                  "intake_dcm/setup/dev_repro.sql.", cwd=wt)
+        git("push", "-q", "--force", "origin", f"HEAD:refs/heads/{FIX_BRANCH}", cwd=wt)  # demo fix branch only
+    finally:
+        git("worktree", "remove", "--force", wt, check=False)
+    title = f"fix(intake): reject claim lines already loaded instead of loading them twice ({key})"
+    body = (f"Opened by **GD_Fixit_Engineer**. Root-cause follow-up to Jira [{key}]({JIRA_BROWSE}{key}): the data was fixed "
+            f"there (GD_SP_REMEDIATE_BATCH quarantined {DUP_BATCH}); this PR stops a resubmitted batch from loading again.\n\n"
+            "**Change:** `INTAKE.LOAD_INBOX_BATCH` quarantines a claim line already in claims (or repeated in the batch) "
+            "with reason \"Rejected at intake\" instead of loading it.\n\n"
+            "**Test:** DCM expectation `NO_DUPLICATE_CLAIM_LINES` (DUPLICATE_COUNT = 0) via `snow dcm test`, and "
+            "`intake_dcm/setup/dev_repro.sql` in DEV: baseline loads 1,842 duplicates (FAIL), the fix loads 0 and rejects 1,842 (PASS).\n\n"
+            "**Release:** code-owner approval, merge, then `Intake DCM: deploy to PROD` (release owner), plan + deploy "
+            "(drops blocked) + `snow dcm test`. Synthetic demo data.")
+    t0 = time.time()
+    gh("workflow", "run", "fixit_open_pr.yml", "-R", GH_REPO, "-f", f"branch={FIX_BRANCH}", "-f", f"title={title}", "-f", f"body={body}")
+    while not (prs := open_fix_prs()):
+        if time.time() - t0 > 240:
+            raise SystemExit("PR not open after 240s: check the 'Fixit bot: open fix PR' run")
+        time.sleep(8)
+    url = prs[0]["url"]
+    jira("addCommentToJiraIssue", {"issueIdOrKey": key, "contentFormat": "markdown",
+                                   "commentBody": f"[gd-demo] Root-cause follow-up PR by GD_Fixit_Engineer: {url}"})
+    print(json.dumps({"pr": prs[0]["number"], "url": url, "reused": False, "seconds": int(time.time() - t0)}))
+    return 0
+
+
+def latest_run(workflow, after):
+    runs = gh_json("run", "list", "-R", GH_REPO, "--workflow", workflow, "-L", "5",
+                   "--json", "databaseId,status,conclusion,createdAt,url") or []
+    runs = [r for r in runs if r["createdAt"] >= after]
+    return runs[0] if runs else None
+
+
+def wait_run(workflow, after, timeout=900):
+    t0 = time.time()
+    while True:
+        r = latest_run(workflow, after)
+        if r and r["status"] == "completed":
+            return r
+        if time.time() - t0 > timeout:
+            raise SystemExit(f"{workflow}: no completed run after {timeout}s ({r and r['url']})")
+        time.sleep(10)
+
+
+def release(pr):
+    """Presenter/test shortcut for the human gates: code-owner approve, merge, start the PROD release, wait."""
+    pr = str(pr)
+    info = gh_json("pr", "view", pr, "-R", GH_REPO, "--json", "state,reviewDecision,author,url")
+    if info["state"] == "OPEN":
+        if info.get("reviewDecision") != "APPROVED":
+            gh("pr", "review", pr, "-R", GH_REPO, "--approve", "-b", "Code owner: guard and test reviewed. Approved.")
+        gh("pr", "merge", pr, "-R", GH_REPO, "--merge")
+    after = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    gh("workflow", "run", "dcm_deploy_prod.yml", "-R", GH_REPO, "-f", f"pr_number={pr}")
+    time.sleep(5)
+    r = wait_run("dcm_deploy_prod.yml", after)
+    guard = GUARD_TEXT in prod_proc_ddl()
+    print(json.dumps({"pr": pr, "deploy_run": r["url"], "conclusion": r["conclusion"],
+                      "prod_deployment": last_deployment(), "prod_has_fix": guard}))
+    return 0 if r["conclusion"] == "success" and guard else 1
+
+
+def say(channel, thread_ts, text):
+    if channel not in SLACK_CHANNELS:
+        raise SystemExit(f"refusing to post outside the demo channels {sorted(SLACK_CHANNELS)}")
+    args = {"channel": channel, "text": text}
+    if thread_ts and thread_ts != "-":
+        args["thread_ts"] = thread_ts
+    r = slack("chat.postMessage", **args)
+    print(json.dumps({"ok": r.get("ok"), "ts": r.get("ts"), "error": r.get("error")}))
+    return 0 if r.get("ok") else 1
+
+
+def replay():
+    """Replay the duplicate 837 file into PROD intake. After the fix every line is rejected."""
+    guard = GUARD_TEXT in prod_proc_ddl()
+    if not guard and "--force" not in sys.argv:
+        raise SystemExit("PROD intake has no duplicate guard yet (would load 1,842 duplicates). Release the fix first, or pass --force.")
+    sq("INSERT INTO GOAL_DRIVEN_DEMO.INTAKE.CLAIMS_INBOX SELECT claim_id, line_no, member_id, service_month, paid_month, "
+       "category, subcategory, provider_system, allowed_amt, paid_amt, batch_id, load_ts "
+       f"FROM {CORE}.GD_SEED_CLAIMS_INCIDENT WHERE kind = 'DUP'")
+    res = val(f"CALL GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH('{DUP_BATCH}')")
+    r = sq(f"SELECT (SELECT COUNT(*) FROM {CORE}.GD_CLAIMS WHERE batch_id = '{DUP_BATCH}') loaded, "
+           f"(SELECT COUNT(*) FROM {CORE}.GD_QUARANTINE WHERE reason LIKE 'Rejected at intake%') rejected, "
+           f"(SELECT COUNT(*) FROM (SELECT claim_id, line_no FROM {CORE}.GD_CLAIMS GROUP BY 1, 2 HAVING COUNT(*) > 1)) dup_keys, "
+           "(SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.INTAKE.CLAIMS_INBOX) inbox")[0]
+    t = subprocess.run(["snow", "dcm", "test", DCM_PROD, "--target", "PROD", "-c", CONN, "--role", "GD_DCM_PROD"],
+                       cwd=os.path.join(REPO_DIR, "intake_dcm"), capture_output=True, text=True)
+    print(json.dumps({"result": res, "loaded_in_claims": int(r["LOADED"]), "rejected_at_intake": int(r["REJECTED"]),
+                      "dup_keys_in_claims": int(r["DUP_KEYS"]), "inbox_rows": int(r["INBOX"]),
+                      "dcm_test": "PASS" if t.returncode == 0 else "FAIL", "dcm_test_tail": (t.stdout or t.stderr).strip()[-200:]}))
+    return 0 if guard and t.returncode == 0 and int(r["LOADED"]) == 0 else 1
 
 
 # ---------- preflight ----------
@@ -501,11 +990,29 @@ def preflight():
         hb = [x for x in r.get("routines", []) if x.get("kind") == "check" and x.get("enabled")]
         return bool(hb), ", ".join(x["name"] for x in hb) or "no enabled fingerprint heartbeat"
 
+    def c_github():
+        login = gh_json("api", "user")["login"]
+        tags = git("ls-remote", "--tags", "origin", BASELINE_TAG, FIX_TAG)
+        wf = gh("workflow", "list", "-R", GH_REPO)
+        ok = login == "sfc-gh-jrag" and BASELINE_TAG in tags and FIX_TAG in tags and "deploy to PROD" in wf and "open fix PR" in wf
+        return ok, f"gh as {login}; tags {BASELINE_TAG}/{FIX_TAG} {'on origin' if BASELINE_TAG in tags and FIX_TAG in tags else 'MISSING'}; workflows present"
+
+    def c_dcm_plan():
+        out = dcm_from_tag(BASELINE_TAG, "plan")
+        return "No changes" in out, f"PROD plan from {BASELINE_TAG}: " + ("no changes (PROD = baseline)" if "No changes" in out else out.strip()[-120:])
+
     for n, f in [("Connection hcls_demo", c_conn), ("Warehouse GOAL_DRIVEN_DEMO_WH", c_wh),
                  ("Plan Ops app /healthz", c_app), ("Plan Ops MCP tools", c_mcp), ("Mirror lag", c_lag),
                  ("SnowBots gd-* bots", c_bots), ("CoS fingerprint heartbeat", c_heartbeat),
-                 ("Approvals watcher", c_watch), ("Slack auth", c_slack), ("Jira auth", c_jira)]:
+                 ("Approvals watcher", c_watch), ("Slack auth", c_slack), ("Jira auth", c_jira),
+                 ("GitHub (gh, tags, workflows)", c_github), ("DCM PROD = demo-baseline", c_dcm_plan)]:
         chk(n, f)
+    def c_goal_api():
+        c, r = http("GET", SNOWBOTS + f"/goals?botId={GOAL_BOT}")
+        spec = proposals()
+        return c == 200 and "goals" in r and len(spec) == 2, f"SnowBots /goals reachable; {len(spec)} proposals in zoom_pickup/goal_proposals.json"
+
+    chk("v1.3 goal API + proposals", c_goal_api)
     rc = table(rows)
     print("\nDay-0 data:")
     return verify() or rc
@@ -519,4 +1026,26 @@ if __name__ == "__main__":
         sys.exit(verify())
     if cmd == "preflight":
         sys.exit(preflight())
+    if cmd == "dq-incident":
+        sys.exit(dq_incident())
+    if cmd == "remediate":
+        sys.exit(remediate(*sys.argv[2:4]))
+    if cmd == "fixit-pr":
+        sys.exit(fixit_pr(sys.argv[2]))
+    if cmd == "release":
+        sys.exit(release(sys.argv[2]))
+    if cmd == "replay":
+        sys.exit(replay())
+    if cmd == "goal-proposals":
+        sys.exit(goal_proposals(" ".join(sys.argv[2:]) or None))
+    if cmd == "goal-spec":
+        sys.exit(goal_spec(sys.argv[2], sys.argv[3], sys.argv[4], " ".join(sys.argv[5:]) or None))
+    if cmd == "goal-ack":
+        sys.exit(goal_ack(*sys.argv[2:7]))
+    if cmd == "goals":
+        sys.exit(goals_cmd())
+    if cmd == "goal-check":
+        sys.exit(goal_check())
+    if cmd == "say":
+        sys.exit(say(sys.argv[2], sys.argv[3], " ".join(sys.argv[4:])))
     sys.exit(__doc__)

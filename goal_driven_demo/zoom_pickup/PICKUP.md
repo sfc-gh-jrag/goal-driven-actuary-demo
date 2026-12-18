@@ -13,5 +13,12 @@ Run by GD_Demo_Chief_of_Staff at the start of every demo run, **before** `GD_SIM
 | priced options / MLR / 85% floor | Trend Analyst + Reserving | Chief Actuary MLR 86-87%, floor 85% |
 | targeted rerun / no full-book | FinOps | CDAO spend >=15% under budget |
 
-5. **Post** the mapping to #demo-gd-actuary-office (C0CSRM36PK9), headed `[Kickoff] From the Q1 MA Pricing Review`, with the meeting id (or "saved summary").
-6. **After the first real recording:** overwrite `fallback_summary.json` with the real summary/next steps, `source: zoom-ai-companion`, meeting id and uuid.
+5. **Post** the mapping to #demo-gd-actuary-office (C0CSRM36PK9), headed `[Kickoff] From the Q1 MA Pricing Review`, with the meeting id (or "saved summary"). End it with: "Proposed goals are in #demo-gd-approvals; nothing watches them until the owners approve."
+6. **Propose the goals (v1.3: goals only after approval).** Right after [Kickoff], run
+   `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py goal-proposals "<meeting topic + id, or saved summary>"`.
+   It posts one `[Goal proposal]` per goal in #demo-gd-approvals (C0CSRM35MSB) from `goal_proposals.json`: target, guardrails,
+   owner, cadence, bots. **Do not create any SnowBots goal here.** The owner replies `approve`, `adjust <change>` or `reject` in each
+   thread; the approvals watcher starts a `[GD run] Goal approval` task, and only then do you call goal_manage action=create with
+   the args from `demo_ops.py goal-spec` and ack with `demo_ops.py goal-ack`. If create is ever refused, use action=suggest (Keep/Remove
+   in Jeevan's SnowBots inbox) and say so in the thread.
+7. **After the first real recording:** overwrite `fallback_summary.json` with the real summary/next steps, `source: zoom-ai-companion`, meeting id and uuid.

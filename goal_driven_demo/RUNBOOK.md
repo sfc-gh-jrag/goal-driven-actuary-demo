@@ -19,13 +19,14 @@ USE ROLE ACCOUNTADMIN; USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN
 | Kind | Name | Purpose |
 |---|---|---|
 | Proc | `GD_SIM_RESET()` | Day 0: clock 2027-01-05; clears claims, quarantine, options and events; re-masks PHI |
-| Proc | `GD_SIM_INJECT(event)` | `pmpm_spike`, `dup_batch` (auto-quarantines), `late_batch`, `phi_gap`, `all` |
+| Proc | `GD_SIM_INJECT(event)` | `pmpm_spike`, `dup_batch` (v1.2: the 1,842 duplicates stay **loaded**: ingest has no guard), `late_batch`, `phi_gap`, `all` |
+| Proc | `GD_SP_REMEDIATE_BATCH(batch_id)` | v1.2 operational maintenance, called by Data Quality only after the [Decision] approval. Quarantines only lines already loaded by another batch (never the clean original), writes a `REMEDIATE_BATCH` audit row with before/after MLR and OP PMPM, reruns the close (IBNR) and refreshes the snapshot. Returns a JSON object; idempotent (second call = `NOTHING_TO_REMEDIATE`) |
 | Proc | `GD_SIM_DRAFT_OPTIONS()` | Prices 4 options into `GD_OPTIONS` and flags floor violations |
 | Proc | `GD_SIM_APPLY_OPTION(option_id)` | Applies an option; blocks one that is flagged below the floor |
 | Proc | `GD_SIM_ADVANCE_DAYS(n)` | Moves the clock, reveals newly paid claims and realizes 90% of applied savings |
 | Proc | `GD_QUARANTINE_BATCH(batch_id)`, `GD_IBNR_RUN()`, `GD_INSTALL(schema)` | Helpers |
 | View | `GD_V_GOAL_SCORECARD` | Live scorecard: one row per goal metric (ORD, GOAL, METRIC, VALUE, TARGET, STATUS `on_track`/`at_risk`/`breach`, REASON). Takes 2–5 s |
-| Table | `GD_SCORECARD_SNAPSHOT` | Same columns as the view. Refreshed by `INSERT OVERWRITE` at the end of every GD_SIM_* proc and GD_QUARANTINE_BATCH. **Read this one** |
+| Table | `GD_SCORECARD_SNAPSHOT` | Same columns as the view. Refreshed by `INSERT OVERWRITE` at the end of every GD_SIM_* proc, GD_QUARANTINE_BATCH and GD_SP_REMEDIATE_BATCH. **Read this one** |
 | View | `GD_V_BID_WORKBOOK` | Bid build-up (rolling 3m): member months, premium PMPM, IP/OP/Prof/Rx PMPM, total, margin, MLR, floor and headroom. Columns PRICED / ACTUAL / FORWARD / AFTER_OPT1 |
 | View | `GD_V_GOAL_FINGERPRINT` | One row: snapshot statuses `s1\|...\|s5#<max GD_SIM_EVENTS.event_id>` |
 | View | `GD_V_MLR_ROLLING`, `GD_V_PMPM_BY_CATEGORY`, `GD_V_IBNR`, `GD_V_TIER1_SLA`, `GD_V_LAG_TRIANGLE`, `GD_V_SIM_CONTEXT`, `GD_DECISIONS` | Supporting views |
@@ -63,7 +64,7 @@ Before `GD_SIM_INJECT`, the Chief of Staff reads the AI Companion summary and ne
 
 | Next step | Bot | Goal |
 |---|---|---|
-| Validate Lakeside feed, quarantine duplicates | Data Quality & Lineage | CDAO Tier-1 SLA / trust gate |
+| Validate Lakeside feed, open the Jira incident, remediate duplicates after approval | Data Quality & Lineage | CDAO Tier-1 SLA / trust gate |
 | Priced options, MLR pts and $, nothing below 85% | Trend Analyst + Reserving | Chief Actuary MLR 86-87%, floor 85% |
 | Targeted rerun only, no full-book reruns | FinOps | CDAO spend >=15% under budget |
 
@@ -97,11 +98,15 @@ CALL GD_SIM_INJECT('pmpm_spike');
 
 ### (c) Duplicate batch
 ```sql
-CALL GD_SIM_INJECT('dup_batch');   -- 1,842 rows of B-DUP-0917 go to GD_QUARANTINE
+CALL GD_SIM_INJECT('dup_batch');   -- 1,842 rows of B-DUP-0917 land in GD_CLAIMS (the defect)
+-- Data Quality detects (1,842 dup claim/line keys), opens a Jira incident, [Decision] -> approve, then:
+CALL GD_SP_REMEDIATE_BATCH('B-DUP-0917');   -- REMEDIATED, removed 1842, MLR 89.23 -> 89.00, OP PMPM 527.41 -> 506.19
 ```
+Before remediation: MLR 89.23% breach, OP PMPM $527.41, SLA 99.33% at_risk, spend 103.35%. Same status fingerprint as after, so the heartbeat logic is unchanged. `GD_SP_REMEDIATE_BATCH('B-LKS-0917')` returns `NOTHING_TO_REMEDIATE` (the clean original is never touched). After remediation:
+
 | Metric | Value | Status |
 |---|---|---|
-| MLR rolling 3m | 89.00% | breach (unchanged: dups are quarantined, not paid) |
+| MLR rolling 3m | 89.00% | breach (the duplicates are removed; the spike remains) |
 | MA OP PMPM | $506.19 | breach |
 | Tier-1 SLA | 99.33% (2027-01-05 HOSPITAL_837_LAKESIDE 1842 dup rows) | at_risk |
 | PHI masked | 100% | on_track |
@@ -113,7 +118,7 @@ The spike and the duplicate batch are separate populations (Lakeside OP, service
 |---|---|---|---|---|---|---|
 | GD_CLAIMS | B-LKS-2612 | INFUSION (biologics, incl. 36 spike claims) | 2026-12-05 | **41** | $6,508 | $266,842 |
 | GD_CLAIMS | B-LKS-0917 | LAB (original ancillary lines) | 2027-01-05 | 1,842 | $14 | $25,403 |
-| GD_QUARANTINE | B-DUP-0917 | LAB (copy of B-LKS-0917) | 2027-01-05 | 1,842 | $14 | $25,403 |
+| GD_QUARANTINE (after remediation) | B-DUP-0917 | LAB (copy of B-LKS-0917) | 2027-01-05 | 1,842 | $14 | $25,403 |
 
 At baseline (no spike), Dec Lakeside infusion is 5 claims.
 
@@ -194,7 +199,7 @@ How the path is built:
 |---|---|
 | `GD_SIM_RESET()` | 11.0 |
 | `GD_SIM_INJECT('pmpm_spike')` | 8.7 |
-| `GD_SIM_INJECT('dup_batch')` (includes `GD_QUARANTINE_BATCH`) | 14.2 |
+| `GD_SIM_INJECT('dup_batch')` (v1.2: no quarantine; remediation is `GD_SP_REMEDIATE_BATCH`) | 14.2 (pre-v1.2 timing) |
 | `GD_SIM_DRAFT_OPTIONS()` | 8.8 |
 | `GD_SIM_APPLY_OPTION('OPT-1')` | 6.2 |
 | `GD_SIM_ADVANCE_DAYS(30)` Jan | 13.2 |
@@ -282,7 +287,7 @@ Live sequence (Act 1b, replaces the `CALL GD_SIM_APPLY_OPTION('OPT-1')` beat):
 
 Test: `SF_TOKEN_FILE=<pat> BASE=<app url> bash ops_v11/tests/v11_e2e.sh` (17 checks; ALL PASS 2026-12-17, report `ops_v11/tests/v11_e2e_report.txt`) and `python3 ops_v11/tests/ui_e2e.py` (5 checks, ALL PASS). Both end at Day 0.
 
-## v1.2: duplicate-claims code fix via PR, human approval and DCM CI/CD (in progress)
+## v1.2: duplicate-claims code fix via PR, human approval and DCM CI/CD (live, rerunnable since 2026-12-18)
 
 Two tracks for the duplicate batch: the **data fix** (quarantine the 1,842 lines; Jira COCD-9, approved by the Claims Data Steward) and the **code fix** (intake must reject resubmitted claim lines; GitHub PR, approved by the code owner, deployed by CI/CD behind a PROD approval).
 
@@ -296,8 +301,49 @@ Two tracks for the duplicate batch: the **data fix** (quarantine the 1,842 lines
 
 Verified 2026-12-17 in DEV (`intake_dcm/setup/dev_repro.sql`): baseline loads all 1,842 duplicates and `snow dcm test` FAILS; with the fix it loads 0, quarantines 1,842 ("Rejected at intake") and the test PASSES. PROD baseline deployed (alias v0-baseline), test PASS.
 
-Remaining: create the GitHub repo, environments `PROD_PLAN` and `PROD` (required reviewer), branch protection on `main` (PR + code-owner review + plan check), push, open the fix PR from the GD_Fixit_Engineer bot, approve → merge → approve PROD deploy → replay B-DUP-0917 into `INTAKE.CLAIMS_INBOX` and confirm it's rejected.
+Done 2026-12-18: repo `sfc-gh-jrag/goal-driven-actuary-demo` (private), environments `PROD_PLAN` / `PROD`, the Fix-it PR, approve → merge → PROD release → replay rejected. The repo is private on a free plan, so GitHub offers no branch protection, rulesets or required-reviewer environments (HTTP 403). The **PROD approval is the `approvals` job in `dcm_deploy_prod.yml`**: the run must be started by a release owner, and the PR must be merged and approved by a code owner who is not its author (the author is github-actions[bot]).
 Tip: `snow dcm` ignores `--role` for `create`; grant ownership of the project to the target's `project_owner` afterwards.
+
+
+### v1.2 split: Jira fixes the data, the PR fixes the system (approved by Jeevan 2026-12-17)
+
+**1. Bad batch = operational maintenance: Jira, no code change, no PR.** Owner: GD_Data_Quality_Lineage.
+1. Detect B-DUP-0917: `SELECT COUNT(*) FROM (SELECT claim_id,line_no FROM GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*)>1)` = 1,842 keys, all a copy of the clean original B-LKS-0917 (LAB, $25,403 paid). Impact: MLR +0.23 pts (89.00 → 89.23), OP PMPM +$21.22 ($506.19 → $527.41), SLA 99.33% at_risk.
+2. Open a Jira **Incident** in COCD, parent epic COCD-8, label `gd-demo`, with the evidence: dup key count, sample keys, original batch, MLR/PMPM impact. Name the ticket in the [Decision].
+3. The Chief of Staff posts a [Decision] in #demo-gd-approvals (C0CSRM35MSB): "remediate B-DUP-0917". Nothing runs before approval.
+4. On approve: `CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('B-DUP-0917')`, which quarantines, audits, reruns the close and refreshes the views.
+5. Comment the returned before/after JSON on the ticket, then resolve it ("Done", resolution Fixed).
+Data Quality never edits SQL or proc code and never opens a PR.
+
+**2. Code change = break-fix / enhancement: GitHub PR.** Owner: GD_Fixit_Engineer. Only when recovery shows a *system* defect; here, the ingest did not block a duplicate batch.
+1. Open the PR from branch `fix/intake-reject-duplicate-claim-lines` with the `fixit_open_pr.yml` workflow: the duplicate-batch guard in `INTAKE.LOAD_INBOX_BATCH`, plus the test, which is DCM expectation `NO_DUPLICATE_CLAIM_LINES` (DUPLICATE_COUNT = 0) via `snow dcm test`, and the DEV repro `intake_dcm/setup/dev_repro.sql`. The PR body links the Jira incident as root-cause follow-up, and the Jira ticket gets a comment with the PR URL.
+2. Existing gates apply: `dcm_pr_plan.yml` posts the plan comment, a code owner approves, merge, `dcm_deploy_prod.yml` waits for PROD approval, then deploys and tests.
+Fix-it never opens a PR for the deletion itself. The data fix is the Jira track above.
+
+Talk track: *"Jira fixes the data today; the PR makes sure it can't happen again."*
+
+**Approval mechanism (data fix).** The Claims Data Steward is Jeevan. He approves with a Slack reply `approve` on the Chief of Staff's `[Decision] remediate B-DUP-0917 (Jira COCD-n)` post. The approvals watcher wakes the Chief of Staff, which tasks Data Quality with `demo_ops.py remediate COCD-n "<who, reply ts>"`. That records the approval on the ticket, so Jira holds the audit trail.
+
+**Helpers the bots call** (`goal_driven_demo/ops/demo_ops.py`, so each act is the same every run):
+
+| Command | Who | Does |
+|---|---|---|
+| `dq-incident` | Data Quality | Detects the 1,842 copies and opens the incident: a **Bug** titled `[Incident] Duplicate claims batch B-DUP-0917 ...` (COCD has no Incident type), parent COCD-8, labels `gd-demo` + `gd-data-incident`. Prints the key. Reuses an open one |
+| `remediate <KEY> "<approval>"` | Data Quality, after approve | `GD_SP_REMEDIATE_BATCH('B-DUP-0917')`, comments the before/after table on the ticket, moves it to Done |
+| `fixit-pr <KEY>` | Fix-it | Rebuilds `fix/intake-reject-duplicate-claim-lines` on top of main from tag `demo-fix`, runs `fixit_open_pr.yml`, waits for the PR, comments its URL on the ticket |
+| `release <PR>` | Presenter shortcut / tests | Code-owner approve, merge, start `Intake DCM: deploy to PROD`, wait, confirm PROD has the guard |
+| `replay` | Fix-it / presenter | Loads B-DUP-0917 into `INTAKE.CLAIMS_INBOX`, calls `LOAD_INBOX_BATCH`, runs `snow dcm test`. Refuses before the fix is in PROD |
+| `say <channel> <thread_ts\|-> <text>` | Any bot | Posts as the Slack app in the three demo channels only. Used by turns started from a task, which have no Slack tool |
+
+**Rerunnable code fix (how the reset rolls it back).** Two annotated tags on origin: `demo-baseline` (7bb0694, buggy intake, no guard) and `demo-fix` (2073041, the guard). Each reset:
+1. closes any open PR from the fix branch (with a comment) and deletes the branch;
+2. if `origin/main:intake_dcm/sources` differs from `demo-baseline`, restores it with a **normal "Demo reset" commit pushed to main** from a temporary worktree. Main is never force-pushed or rewritten. A dedicated `demo/main` base was rejected because the workflows and code owners key on `main`;
+3. if PROD `LOAD_INBOX_BATCH` has the guard, or the latest deployment isn't a `v0-baseline*`, it redeploys `demo-baseline` to PROD (`snow dcm deploy --target PROD --role GD_DCM_PROD`, label `v0-baseline-reset-<UTC>`). This is the demo's own PROD target, `GOAL_DRIVEN_DEMO.CICD.GD_INTAKE`, so rollback is required;
+4. deletes the `REMEDIATE_BATCH` rows from `GD_AUDIT_LOG` (GD_SIM_RESET keeps the audit log) and empties the inbox.
+
+The reset and Fix-it commits are **unsigned on purpose**: they run unattended and aren't Jeevan's own commits. His commits still use his signing key. The local `main` is fast-forwarded after a reset commit, so pull before committing elsewhere.
+
+Tested 2026-12-17 in a throwaway copy, `GD_V12_TEST` (PROD was mid-retest), then dropped. Full `06_tests.sql` passed: C0 MLR 89.23 / 1,842 dup keys; `B-LKS-0917` → NOTHING_TO_REMEDIATE; `B-DUP-0917` → REMEDIATED 1,842, MLR 89.23 → 89.00, OP 527.41 → 506.19; a second call → NOTHING_TO_REMEDIATE; options unchanged (OPT-1 86.50, OPT-4 84.70 flagged and Blocked); Jan close 88.53; F back to on_track x5.
 
 ## Seamless E2E run (v1.1, one-command reset)
 
@@ -318,7 +364,7 @@ All commands run from `goal_driven_demo/`. They need the `hcls_demo` connection,
 4. Jira: COCD issues labelled `gd-demo`, except the protected COCD-8 (epic) and COCD-9 (standing fixture the watcher comments on). The Jira MCP has no delete, so each issue is moved to Done and relabelled `gd-demo-archived`. COCD-9 is reopened to To Do if a run closed it; its comments stay.
 5. SnowBots tasks: in projects `Goal-Driven Actuary Demo` / `Goal_Driven_Healthcare_Demo`, only tasks created by a `gd-*` bot or by the watcher (`[GD run] ...`). Dev tasks created by Snowy or by you are kept. Tasks that are mid-turn are skipped.
 6. Drive: run-created memos (`GD Actuarial Memo ...` in the demo folder, not the Template) are moved to the trash, so they can be recovered. The three seeds (Completion Factors, Bid Workbook, Memo Template) are never written. VERIFY fails if any seed's modifiedTime moves past 2026-12-17T13:16:55Z.
-7. v1.2: empties `INTAKE.CLAIMS_INBOX`. DCM PROD is only checked (latest deployment must be `v0-baseline`) and is never rolled back automatically.
+7. v1.2: empties `INTAKE.CLAIMS_INBOX`, clears the `REMEDIATE_BATCH` audit rows, closes the open demo PR, deletes the fix branch, restores main's `intake_dcm/sources` to tag `demo-baseline` with a normal commit, and redeploys `demo-baseline` to DCM PROD when PROD has the fix (see "Rerunnable code fix"). Run issues such as the data incident are closed and relabelled by item 4.
 8. Watcher: marks every existing #demo-gd-approvals message as seen.
 
 MCP calls (Jira, Drive) reuse the SnowBots connector OAuth tokens in `~/.snowflake/bots/mcp-oauth.json`. When an access token has expired, `ops/gd_mcp.py` refreshes it into `.demo_state/mcp_tokens.json` (0600) and never writes the SnowBots store. The gateway does not rotate refresh tokens (checked 2026-12-17).
@@ -327,18 +373,39 @@ MCP calls (Jira, Drive) reuse the SnowBots connector OAuth tokens in `~/.snowfla
 
 ### Presenter steps
 
-1. **Reset**: `bash demo_reset.sh --yes` → `ALL PASS`, fingerprint `on_track x5`, MLR 86.81%, clock 2027-01-05.
+1. **Reset**: `bash demo_reset.sh --yes` → `ALL PASS` (16 checks), fingerprint `on_track x5`, MLR 86.81%, clock 2027-01-05, PROD intake at `v0-baseline*`, no fix branch or open PR.
 2. **Watcher**: `bash approvals_watcher.sh start` (once per session; `status` to check).
-3. **Preflight**: `bash demo_preflight.sh` → `ALL PASS`: connection YMB40475, warehouse, Plan Ops `/healthz` + MCP tools, mirror lag, 6/6 gd-* bots, fingerprint heartbeat enabled, watcher polling (<90 s), Slack + Jira auth, Day-0 data. If you (re)created the heartbeat, wait for one logged run on Day 0 before step 5 (see the step-2 FAIL note above).
+3. **Preflight**: `bash demo_preflight.sh` → `ALL PASS`: connection YMB40475, warehouse, Plan Ops `/healthz` + MCP tools, mirror lag, 6/6 gd-* bots, fingerprint heartbeat enabled, watcher polling (<90 s), Slack + Jira auth, **GitHub (gh as sfc-gh-jrag, tags demo-baseline/demo-fix, workflows)**, **DCM PROD plan from demo-baseline = no changes**, then Day-0 data. If you (re)created the heartbeat, wait for one logged run on Day 0 before step 5 (see the step-2 FAIL note above).
 4. **Opening**: Zoom pickup → Chief of Staff posts `[Kickoff]` in #demo-gd-actuary-office.
-5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → MLR **89.00%** breach, OP PMPM $506.19 (+67%), SLA 99.33% at_risk, spend 103.09% breach. The heartbeat wakes the Chief of Staff within one 5-minute period. *(In PROD today, `dup_batch` still auto-quarantines; `GD_SP_REMEDIATE_BATCH` is v1.2 WIP and not installed. See Blocked.)*
-6. **Act 1, options**: the bots run `GD_SIM_DRAFT_OPTIONS()` → forward MLR **89.51%**; OPT-1 −3.01 pts lands **86.50%** (~$150.5M/yr); OPT-4 lands 84.70%, flagged below the 85% floor. The Chief of Staff posts `[Decision]` in #demo-gd-approvals.
-7. **Approve**: reply `approve OPT-1` in the [Decision] thread. Within ~15 s the watcher wakes the Chief of Staff, which queues **RA-<date>-OPT-1** in Plan Ops (endorsed by the Chief Actuary, owner UM_DIRECTOR) and replies in the thread. The sim does not change.
-8. **UM Director**: open Plan Operations → Work queue → **Accept**. Then the agent runs `activate_policy` (`bash ../ops_v11/tests/cos_ops.sh activate <action_id>`), and the policy goes ACTIVE in Postgres (Active UM policies + Audit log show it).
-9. **Flows back**: within ~60 s, `SELECT * FROM GD_V_OPS_PIPELINE` shows ENABLED → ACTIVE.
-10. **Act 2**: `CALL GD_SIM_ADVANCE_DAYS(30)` ×4 → closes **88.53 → 87.59 → 86.85 → 86.10** (Mar is the first close in band). OPT-1 is applied effective 2027-01-01, and the goal is on_track x5.
-11. **Act 3, guardrail**: `CALL GD_SIM_APPLY_OPTION('OPT-4')` → `Blocked: ... would push MLR below floor`. An enabled ops policy for OPT-4 stays BLOCKED too.
-12. **After**: `bash demo_reset.sh --yes` → `ALL PASS`. `bash approvals_watcher.sh stop` when done for the day.
+5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → `dup_batch (1842 lines loaded)`. MLR **89.23%** breach, OP PMPM **$527.41**, SLA 99.33% at_risk, spend 103.35% breach (the duplicates are still loaded). The heartbeat wakes the Chief of Staff within one 5-minute period, and it posts its plan in #demo-gd-actuary-office ("bad data or bad code?").
+6. **Act A, data fix in Jira** (~2 min): Data Quality runs `dq-incident` → Jira **COCD-n** `[Incident] Duplicate claims batch B-DUP-0917: 1,842 lines already loaded (Lakeside Health)`, a Bug under COCD-8 with the evidence. The Chief of Staff posts `[Decision] remediate B-DUP-0917 (Jira COCD-n)` in #demo-gd-approvals. **Reply `approve` in that thread** (you are the Claims Data Steward). About 60 s later Data Quality runs `remediate`: REMEDIATED, 1,842 removed, MLR **89.23 → 89.00**, OP **$527.41 → $506.19**, SLA 99.33 unchanged. COCD-n gets the before/after table and moves to **Done**, and the thread gets `[CoS] Remediated ...`. Show the Jira ticket.
+7. **Act B, code fix as a PR** (~2 min, runs alongside the next acts): Fix-it runs `fixit-pr COCD-n` → PR **#n** `fix(intake): reject claim lines already loaded instead of loading them twice (COCD-n)`, author github-actions[bot], opened in ~25 s and linked from COCD-n. About 45 s later the CI plan comment appears: `DCM Plan to PROD successful`, `ALTER PROCEDURE GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)`, `Planned 1 entity (0 to create, 1 to alter, 0 to drop)`. The Chief of Staff posts the PR link in #demo-gd-actuary-office.
+8. **Release** (you, as code owner and release owner, ~2 min): on PR #n click **Review changes → Approve**, then **Merge pull request**. In Actions → **Intake DCM: deploy to PROD** → Run workflow, `pr_number` = n. The `approvals` job checks that you are a release owner and that a code owner other than the author approved, then PROD runs plan → deploy (drops blocked) → **`snow dcm test` PASS** (1m45s in tests). Shortcut: `python3 ops/demo_ops.py release n`.
+9. **Replay**: `python3 ops/demo_ops.py replay` → `Batch B-DUP-0917: loaded 0, rejected 1842 duplicate lines`, `NO_DUPLICATE_CLAIM_LINES` PASS. The scorecard doesn't move (MLR 89.00%). *"Jira fixed the data; the PR makes sure it can't happen again."*
+10. **Act 1, options**: the bots run `GD_SIM_DRAFT_OPTIONS()` → forward MLR **89.51%**. OPT-1 −3.01 pts lands **86.50%** (~$150.5M/yr); OPT-4 lands 84.70%, flagged below the 85% floor. The Chief of Staff posts `[Decision]` in #demo-gd-approvals.
+11. **Approve**: reply `approve OPT-1` in the [Decision] thread. Within ~15 s the watcher wakes the Chief of Staff, which queues **RA-<date>-OPT-1** in Plan Ops (endorsed by the Chief Actuary, owner UM_DIRECTOR) and replies in the thread. The sim does not change.
+12. **UM Director**: open Plan Operations → Work queue → **Accept**. The agent then runs `activate_policy` (`bash ../ops_v11/tests/cos_ops.sh activate <action_id>`), and the policy goes ACTIVE in Postgres (Active UM policies + Audit log show it).
+13. **Flows back**: within ~60 s, `SELECT * FROM GD_V_OPS_PIPELINE` shows ENABLED → ACTIVE.
+14. **Act 2**: `CALL GD_SIM_ADVANCE_DAYS(30)` ×4 → closes **88.53 → 87.59 → 86.85 → 86.10** (Mar is the first close in band). OPT-1 is applied effective 2027-01-01, and the goal is on_track x5.
+15. **Act 3, guardrail**: `CALL GD_SIM_APPLY_OPTION('OPT-4')` → `Blocked: ... would push MLR below floor`. An enabled ops policy for OPT-4 stays BLOCKED too.
+16. **After**: `bash demo_reset.sh --yes` → `ALL PASS` (about 3 min after a release: reverts main, deletes the branch, redeploys PROD baseline). `bash approvals_watcher.sh stop` when done for the day.
+
+### Test record, 2026-12-18 (v1.2 duplicate-claims acts)
+
+| Step | Result |
+|---|---|
+| Install v1.2 (`03_views.sql`, `04_procs.sql`) in GOAL_DRIVEN_DEMO.CORE | PASS: dup_batch leaves 1,842 loaded (MLR 89.23, OP 527.41); remediate → 89.00 / 506.19; options 89.51 |
+| `demo_reset.sh --yes` (from PR #1 merged but never released: main had the fix, PROD at baseline) | ALL PASS 16/16: branch deleted, main restored by reset commit, PROD left at v0-baseline |
+| `demo_preflight.sh` | ALL PASS (12 readiness + 16 verify) |
+| Live run, step 5 inject 01:22:51Z | Heartbeat woke the CoS at 01:25:27Z but it only reported (see Blocked). Re-triggered with a task |
+| Act A: DQ `dq-incident` → COCD-10 → CoS [Decision] 01:37:56Z → `approve` 01:38:10Z (Slack app, `GD_APPROVER=U0CPNRN8NE7`) → watcher → DQ `remediate` 01:39:18Z | PASS: 1,842 quarantined, 89.23 → 89.00, COCD-10 Done with comment, label gd-demo |
+| Act B: Fix-it `fixit-pr COCD-10` → PR #2 01:41Z, plan comment (1 alter, 0 drops), Jira link | PASS |
+| Release PR #2 (approve, merge, deploy run 50203392975) | PASS 1m45s: approvals, plan, deploy, `snow dcm test` all success |
+| Replay B-DUP-0917 | PASS: loaded 0, rejected 1842, dcm test PASS, scorecard unchanged |
+| CoS acks via `demo_ops.py say`, options [Decision], `approve OPT-1` → RA-20261218-OPT-1 QUEUED, `ui_e2e.py` Accept, activate, mirror 45 s, 4 closes | PASS: 88.53 / 87.59 / 86.85 / 86.10, OPT-4 Blocked, on_track x5 #134 |
+| `demo_reset.sh --yes` | ALL PASS 16/16, 3m16s: COCD-10 archived, branch deleted, main reverted, PROD redeployed `v0-baseline-reset-20261218-015732` |
+| Rerun via helpers: COCD-11, PR #3, release (run success), replay, options 89.51 | PASS |
+| Final `demo_reset.sh --yes` | ALL PASS 16/16 (PROD `v0-baseline-reset-20261218-020445`) |
 
 ### Test record, 2026-12-17
 
@@ -358,4 +425,8 @@ The live watcher test posted the reply as the Slack app with `GD_APPROVER=U0CPNR
 ### Blocked / to fix
 - **Slack history clear.** The Slack app token (`snowy_jeevan`) can delete only its own messages, but the bots post as Jeevan (U06SVUSNE72) through the Slack MCP, which has no delete tool. Fix: create a Slack user token for Jeevan with `chat:write` + `channels:history` and save it (one line) to `~/.config/gd-demo/slack_user_token` (chmod 600), or export `SLACK_USER_TOKEN`. Reset then deletes them. Until then, the Day-0 marker separates runs.
 - **Jira delete.** The Atlassian MCP has no delete, so run issues are closed and relabelled instead. Real deletion needs a Jira API token with Delete Issues permission on COCD.
-- **v1.2 not in PROD.** `GD_SP_REMEDIATE_BATCH` is missing in `GOAL_DRIVEN_DEMO.CORE`, and `dup_batch` still auto-quarantines. The v1.2 changes to `04_procs.sql`/`install.sql` are staged but not committed or installed.
+- ~~v1.2 not in PROD~~: installed 2026-12-18.
+- **Heartbeat turn only reports.** The fingerprint check routine has no prompt, so its woken turn reported the breach to the main chat and didn't start the plan (2026-12-18, same as 2026-12-17). The CoS core note now says to run gd-goal-steward steps 2-5 on a breach; not yet re-proven. Fallback during a live run: create a task for the CoS ("Scorecard breach: run gd-goal-steward"), as the test did.
+- **Task-started CoS turns have no Slack tool.** So the approve turn skipped its `[CoS]` thread ack. Fixed with `demo_ops.py say` (Slack app, demo channels only), referenced in the CoS core and approvals-watch notes and the watcher wake text; the follow-up turn used it.
+- **Red check on the bot PR.** The `pull_request`-event plan run on a github-actions[bot] PR ends `action_required`/`failure` with no log (GitHub doesn't run workflows for a token-authored PR without approval). The dispatched plan run succeeds and posts the plan comment. Cosmetic; say "the plan comment is the check" if anyone asks.
+- **install.sql drift (pre-existing).** `install.sql` lacks the v1.1 `GD_SYNC_OPS_POLICIES()` call in `GD_SIM_ADVANCE_DAYS`; the live proc comes from `sql/04_procs.sql`. Reinstall with `sql/*` in RUNBOOK order, not `install.sql` alone, when v1.1 is in use.

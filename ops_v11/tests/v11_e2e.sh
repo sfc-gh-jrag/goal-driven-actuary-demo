@@ -28,6 +28,8 @@ wait_mirror "SELECT COUNT(*) FROM GD_OPS_MIRROR.OPS.UM_POLICIES" 0 && pass "mirr
 echo "== Incident and options (v1 path)"
 sq "CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_INJECT('pmpm_spike')" >/dev/null
 sq "CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_INJECT('dup_batch')" >/dev/null
+# v1.2: the dups stay loaded until the approved Jira remediation (Data Quality) removes them
+sq "CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('B-DUP-0917')" >/dev/null
 D=$(val "CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_DRAFT_OPTIONS()"); echo "   $D"
 [[ "$D" == *"89.51"* ]] && pass "options drafted at forward MLR 89.51" || fail "draft: $D"
 

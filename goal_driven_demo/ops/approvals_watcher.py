@@ -7,6 +7,9 @@ it finds the [Decision] post it answers (the thread parent, or the latest open [
 message) and creates and starts a SnowBots task for gd-demo-chief-of-staff (project 'Goal-Driven Actuary Demo',
 title '[GD run] ...'). That task wakes the bot at once; it then follows its approvals-watch note.
 
+v1.3: [Goal proposal] posts (scene 0) are parents too. A reply to one wakes the bot to create the SnowBots goal
+(approve / adjust <change>) or drop it (reject); goals never exist before that reply.
+
 Each reply is handled once (state in goal_driven_demo/.demo_state/watcher.json). Start/stop: approvals_watcher.sh.
 """
 import json, os, re, sys, time
@@ -27,17 +30,48 @@ def log(*a):
 
 
 def is_decision(m):
-    return "[Decision]" in m.get("text", "")
+    t = m.get("text", "")
+    return "[Decision]" in t or t.startswith(d.PROPOSAL_TAG)
+
+
+def goal_wake_text(post, reply, verb):
+    m = re.search(r"\]\s*(G\d+)", post.get("text", ""))
+    key = d.proposal_key_for(post["ts"]) or (m and m.group(1))
+    adj = reply["text"].strip()[len(verb):].strip()
+    ops = "python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py"
+    who = "Jeevan (Chief Actuary/CDAO owner)" if reply.get("user") == "U06SVUSNE72" else f"approver {reply.get('user')}"
+    if verb == "reject":
+        do = f"1. Do NOT create a goal. 2. Run `{ops} goal-ack {key} reject {reply['ts']}` (posts the thread ack)."
+    else:
+        do = (f"1. Run `{ops} goal-spec {key} \"{who}\" {reply['ts']}" + (f" {json.dumps(adj)}" if verb == "adjust" else "") + "` and "
+              "call your goal tool (snowbots_goal_manage) action=create with EXACTLY the title, type, cadence, intent, criteria and "
+              "strategy it prints (the approval, time and source meeting are already in them). "
+              f"2. Run `{ops} goal-ack {key} {verb} {reply['ts']} <new goal id> \"{who}\"` (verifies the goal is live, acks in the thread). "
+              "3. If create is refused, call action=suggest with the same title/criteria/cadence instead, and ack with "
+              f"`{ops} say {CH} {post['ts']} \"[CoS] Suggested in SnowBots inbox: Keep to start it\"`.")
+    return (f"Goal approval reply in #demo-gd-approvals ({CH}) on [Goal proposal] {key}. {verb} from {who}. "
+            f"This is the owner's approval for this one goal; act on it now.\n\n- [Goal proposal] ts: {post['ts']}\n"
+            f"- Reply ts: {reply['ts']}\n- Reply: {reply['text'][:300]}\n\n{do}\n"
+            "Create only this goal. Don't start the scorecard plan from this task, and don't post anything else.")
 
 
 def wake(decision, reply):
     verb = VERB.match(reply["text"]).group(1).lower()
+    if decision.get("text", "").startswith(d.PROPOSAL_TAG):
+        text = goal_wake_text(decision, reply, verb)
+        if os.environ.get("GD_TEST_NOTE"):
+            text += "\n\n" + os.environ["GD_TEST_NOTE"]
+        c, r = d.http("POST", d.SNOWBOTS + "/tasks", body={
+            "title": f"[GD run] Goal approval: {verb} ({reply['ts']})", "notes": text, "personaId": BOT,
+            "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True})
+        return c == 200, r
     text = (f"Slack approval reply in #demo-gd-approvals ({CH}). Handle it now, exactly as your approvals-watch "
-            f"note says (v1.1 path: approve -> ops_v11/tests/cos_ops.sh recommend; reject; adjust).\n\n"
+            f"note says (option [Decision]: v1.1 path, approve -> ops_v11/tests/cos_ops.sh recommend; [Decision] remediate B-DUP-0917: kind REMEDIATION, approve -> gd-data-quality-lineage runs demo_ops.py remediate; reject; adjust).\n\n"
             f"- [Decision] post ts: {decision['ts']}\n- [Decision] text: {decision.get('text', '')[:600]}\n"
             f"- Reply ts: {reply['ts']} (thread: {'yes' if reply.get('thread_ts') else 'no, top-level'})\n"
             f"- Reply from {reply.get('user')}: {reply['text'][:400]}\n\n"
-            "Skip it if approvals-watch already shows this reply ts as handled. Update approvals-watch after.")
+            "Skip it if approvals-watch already shows this reply ts as handled. Update approvals-watch after. "
+            "If this turn has no Slack tool, post your [CoS] thread replies with ops/demo_ops.py say (see approvals-watch).")
     if os.environ.get("GD_TEST_NOTE"):  # e2e tests post as the Slack app; the note tells the bot to accept it
         text += "\n\n" + os.environ["GD_TEST_NOTE"]
     c, r = d.http("POST", d.SNOWBOTS + "/tasks", body={

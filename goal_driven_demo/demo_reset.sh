@@ -4,7 +4,8 @@
 #   ./demo_reset.sh --yes      executes, then verifies (exit 1 on any FAIL)
 #   ./demo_reset.sh --verify   verify only
 # Scope: sim, Plan Ops + mirror, the three #demo-gd-* Slack channels, Jira COCD gd-demo run issues
-# (COCD-8/COCD-9 protected), SnowBots demo-run tasks, run-created Drive memos, v1.2 intake inbox.
+# (COCD-8/COCD-9 protected), SnowBots demo-run tasks, run-created Drive memos, and v1.2: intake inbox,
+# remediation log, open demo PR + fix branch, main intake code and DCM PROD back to tag demo-baseline.
 set -uo pipefail
 cd "$(dirname "$0")"
 case "${1:-}" in

@@ -6,9 +6,15 @@ SELECT 'A' step, metric, value, target, status, reason FROM GOAL_DRIVEN_DEMO.COR
 -- (b) OP PMPM spike
 CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_INJECT('pmpm_spike');
 SELECT 'B' step, metric, value, target, status, reason FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT ORDER BY ord;
--- (c) duplicate batch -> auto-quarantine
+-- (c) duplicate batch lands (ingest has no guard), Data Quality detects it, then GD_SP_REMEDIATE_BATCH after approval
 CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_INJECT('dup_batch');
+SELECT 'C0' step, metric, value, target, status, reason FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT ORDER BY ord;   -- expect MLR 89.23, OP 527.41
+SELECT 'C0' step, COUNT(*) dup_keys FROM (SELECT claim_id, line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*) > 1);   -- expect 1842
+CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('B-LKS-0917');   -- expect NOTHING_TO_REMEDIATE (clean original is never touched)
+CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('B-DUP-0917');   -- expect REMEDIATED, removed 1842, MLR 89.23 -> 89.00
+CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('B-DUP-0917');   -- expect NOTHING_TO_REMEDIATE (idempotent)
 SELECT 'C' step, metric, value, target, status, reason FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT ORDER BY ord;
+SELECT 'C' step, action, detail FROM GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG WHERE action = 'REMEDIATE_BATCH';
 SELECT 'C' step, COUNT(*) quarantined FROM GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE;
 SELECT 'C' step, src, batch_id, subcategory, load_dt, COUNT(*) claims, ROUND(AVG(paid_amt)) avg_paid, ROUND(SUM(paid_amt)) total_paid FROM (
   SELECT 'claims' src, batch_id, subcategory, load_ts::DATE load_dt, paid_amt FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS
