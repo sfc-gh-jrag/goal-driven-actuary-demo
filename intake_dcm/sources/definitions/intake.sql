@@ -34,36 +34,19 @@ DEFINE TABLE {{ quarantine }} (
 DEFINE PROCEDURE {{ sch }}.LOAD_INBOX_BATCH(P_BATCH_ID VARCHAR)
 RETURNS VARCHAR
 LANGUAGE SQL
-COMMENT = 'Load one inbox batch into claims; lines already loaded go to quarantine'
+COMMENT = 'Load one inbox batch into claims'
 EXECUTE AS OWNER
 AS
 $$
 DECLARE
   n_loaded INTEGER DEFAULT 0;
-  n_rejected INTEGER DEFAULT 0;
 BEGIN
-  -- A claim line (claim_id + line_no) that is already in claims, or repeated within the batch,
-  -- is a resubmission: quarantine it instead of paying it twice.
-  CREATE OR REPLACE TEMPORARY TABLE batch_lines AS
-    SELECT i.*,
-           (EXISTS (SELECT 1 FROM {{ claims }} c WHERE c.claim_id = i.claim_id AND c.line_no = i.line_no)
-            OR ROW_NUMBER() OVER (PARTITION BY i.claim_id, i.line_no ORDER BY i.load_ts) > 1) AS is_duplicate
-    FROM {{ sch }}.CLAIMS_INBOX i WHERE i.batch_id = :P_BATCH_ID;
-
-  INSERT INTO {{ quarantine }}
-    SELECT claim_id, line_no, member_id, service_month, paid_month, category, subcategory, provider_system,
-           allowed_amt, paid_amt, batch_id, load_ts, paid_amt,
-           CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'Rejected at intake: duplicate claim line already loaded'
-    FROM batch_lines WHERE is_duplicate;
-  n_rejected := SQLROWCOUNT;
-
   INSERT INTO {{ claims }}
     SELECT claim_id, line_no, member_id, service_month, paid_month, category, subcategory, provider_system,
            allowed_amt, paid_amt, batch_id, load_ts, paid_amt
-    FROM batch_lines WHERE NOT is_duplicate;
+    FROM {{ sch }}.CLAIMS_INBOX WHERE batch_id = :P_BATCH_ID;
   n_loaded := SQLROWCOUNT;
-
   DELETE FROM {{ sch }}.CLAIMS_INBOX WHERE batch_id = :P_BATCH_ID;
-  RETURN 'Batch ' || :P_BATCH_ID || ': loaded ' || :n_loaded || ', rejected ' || :n_rejected || ' duplicate lines';
+  RETURN 'Batch ' || :P_BATCH_ID || ': loaded ' || :n_loaded;
 END;
 $$;
