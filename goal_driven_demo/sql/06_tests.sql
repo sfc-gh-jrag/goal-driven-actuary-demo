@@ -15,6 +15,11 @@ SELECT 'C' step, src, batch_id, subcategory, load_dt, COUNT(*) claims, ROUND(AVG
    WHERE provider_system='Lakeside Health' AND category='OUTPATIENT' AND service_month='2026-12-01' AND subcategory IN ('INFUSION','LAB')
   UNION ALL SELECT 'quarantine', batch_id, subcategory, load_ts::DATE, paid_amt FROM GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE)
 GROUP BY 2,3,4,5 ORDER BY 2,3,4;
+-- (c2) ingest guard: re-running the guard on the dup batch finds nothing left; no B-DUP rows in GD_CLAIMS
+CALL GOAL_DRIVEN_DEMO.CORE.GD_INGEST_GUARD('B-DUP-0917');
+SELECT 'C2' step, (SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id='B-DUP-0917') dup_in_claims_expect_0,
+  (SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE WHERE batch_id='B-DUP-0917') dup_quarantined_expect_1842,
+  (SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id='B-LKS-0917' AND subcategory='LAB') original_kept_expect_1842;
 -- (d) priced options
 CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_DRAFT_OPTIONS();
 SELECT 'D' step, option_id, name, mlr_impact_pts, annual_savings_usd, annual_savings_demo_book_usd, below_floor_flag, reduction_pct,

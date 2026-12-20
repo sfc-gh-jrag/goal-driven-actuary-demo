@@ -336,8 +336,8 @@ BEGIN
       FROM GOAL_DRIVEN_DEMO.CORE.GD_SEED_CLAIMS_INCIDENT WHERE kind='DUP' AND paid_month <= :dm;
     nd := SQLROWCOUNT;
     INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'INJECT_DUP_BATCH', 'Batch B-DUP-0917: ' || :nd || ' duplicate lines';
-    -- duplicate detector: claim/line keys already loaded by another batch go straight to quarantine
-    CALL GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE_BATCH('B-DUP-0917') INTO :q;
+    -- ingest guard: claim/line keys already loaded by another batch go straight to quarantine
+    CALL GOAL_DRIVEN_DEMO.CORE.GD_INGEST_GUARD('B-DUP-0917') INTO :q;
     msg := msg || 'dup_batch (' || :q || ') ';
   END IF;
   IF (:k IN ('phi_gap','all')) THEN
@@ -368,6 +368,37 @@ BEGIN
   CALL GOAL_DRIVEN_DEMO.CORE.GD_IBNR_RUN();
   INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
   RETURN 'Quarantined ' || :n || ' rows from ' || :BATCH_ID;
+END;
+$$;
+
+-- Duplicate-batch guard (COCD-19): run on every feed batch right after load. Any line whose
+-- (claim_id, line_no) is already in GD_CLAIMS under a different batch is moved to GD_QUARANTINE,
+-- so a re-sent or copied batch (e.g. B-DUP-0917 = copy of B-LKS-0917) can never count twice.
+CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_INGEST_GUARD(BATCH_ID STRING)
+RETURNS STRING LANGUAGE SQL EXECUTE AS OWNER AS
+$$
+DECLARE
+  n INTEGER;
+BEGIN
+  CREATE OR REPLACE TEMPORARY TABLE GD_TMP_DUP_KEYS AS
+    SELECT DISTINCT c.claim_id, c.line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS c
+    WHERE c.batch_id = :BATCH_ID
+      AND EXISTS (SELECT 1 FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS p
+                  WHERE p.claim_id = c.claim_id AND p.line_no = c.line_no AND p.batch_id <> :BATCH_ID);
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE
+    SELECT c.*, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'Duplicate key already loaded by another batch (ingest guard)'
+    FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS c JOIN GD_TMP_DUP_KEYS k ON c.claim_id = k.claim_id AND c.line_no = k.line_no
+    WHERE c.batch_id = :BATCH_ID;
+  n := SQLROWCOUNT;
+  DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS c USING GD_TMP_DUP_KEYS k
+    WHERE c.claim_id = k.claim_id AND c.line_no = k.line_no AND c.batch_id = :BATCH_ID;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, CURRENT_USER(), 'INGEST_GUARD', :BATCH_ID || ': ' || :n || ' duplicate rows quarantined';
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'INGEST_GUARD', :BATCH_ID || ': ' || :n || ' duplicate rows quarantined';
+  IF (:n > 0) THEN
+    CALL GOAL_DRIVEN_DEMO.CORE.GD_IBNR_RUN();
+    INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
+  END IF;
+  RETURN 'Ingest guard ' || :BATCH_ID || ': quarantined ' || :n || ' duplicate rows';
 END;
 $$;
 
