@@ -10,6 +10,10 @@
   demo_ops.py fixit-pr <KEY>          Fix-it: rebuild the fix branch from tag demo-fix, open the PR (prints URL)
   demo_ops.py release <PR>            Presenter shortcut: approve + merge PR, start the PROD deploy, wait
   demo_ops.py replay                  Replay B-DUP-0917 into INTAKE.CLAIMS_INBOX (after the fix: all rejected)
+  v2 presenter console (two-part story):
+  demo_ops.py console-agent [--once]  laptop agent for the console: runs queued pickup / merge PR / reset, keeps links current
+  demo_ops.py monitor-setup           after the UM policy is ACTIVE: post the 40/75/90 realization monitor, mark Part 2 met
+  demo_ops.py console-fact <key> <value> [url]   bots record a console link (e.g. review_draft)
   demo_ops.py say <channel> <thread_ts|-> <text>   Post as the Slack app, only in the three demo channels
                                       (for bot turns started from a task, which have no Slack tool)
   scene 0, goals only after approval (v1.3):
@@ -57,7 +61,7 @@ DRIVE_SEEDS = {  # id -> name; modifiedTime at seeding (2026-12-17)
     "19WGJqygNUk5yMPTBkiD9pdoT2qKc2Tbfz6H2Vdu75cQ": "GD Actuarial Memo Template",
 }
 DRIVE_SEED_MTIME = "2026-12-17T13:16:55Z"
-DAY0 = {"clock": "2027-01-05", "mlr": 86.81}
+DAY0 = {"clock": "2027-01-05", "mlr": 86.83}
 # v1.2 code-fix path. main's intake code and DCM PROD are reset to tag demo-baseline (buggy: no duplicate
 # guard); the Fix-it PR branch is rebuilt each run from tag demo-fix. main only moves forward by a normal
 # "Demo reset" commit, never a force-push. Those automated commits (reset, Fix-it bot) are unsigned on purpose:
@@ -146,6 +150,13 @@ def slack_user_token():
 
 
 def channel_messages(ch, oldest="0"):
+    """Slack returns ok with NO messages when `oldest` has more than 6 decimals (str(time.time()) often gives 7):
+    that silently hid posts from the watcher, reset and E2E (found 2026-12-20). Always send 6 decimals."""
+    o = float(oldest or 0)
+    return _channel_messages(ch, f"{o:.6f}" if o > 0 else "0")
+
+
+def _channel_messages(ch, oldest="0"):
     out, cursor = [], None
     while True:
         p = {"channel": ch, "limit": 200, "oldest": oldest}
@@ -321,12 +332,11 @@ def goal_proposals(meeting=None):
     for g in spec["goals"]:
         if g["key"] in st["posts"]:
             out[g["key"]] = st["posts"][g["key"]]["ts"]; continue
-        text = (f"{PROPOSAL_TAG} {g['key']}: {g['title']}\n<@U06SVUSNE72> ({g['owner']} goal) from {meeting}. "
-                "Nothing is watching this yet: the goal starts only after you approve it here.\n"
-                f"*Target:* {g['target']}\n*Guardrails:* {g['guardrails']}\n*Owner:* {g['owner']}\n"
-                f"*Cadence:* {g['cadence_label']}\n*Bots:* {g['bots']}\n"
-                f"*From next step:* {g['next_step']}\n"
-                "Reply in this thread: `approve`, `adjust <change>` or `reject`.")
+        # Slack style guide (Jeevan 2026-12-18): business point first, traced to the notes line, one ask, signed by role.
+        # The text must still start with PROPOSAL_TAG: the watcher keys on it.
+        text = (f"{PROPOSAL_TAG} {g['key']}: *{g['headline']}*\n{g['slack']}\n"
+                "Nothing is watching this yet; it starts the moment you approve it here.\n"
+                "<@U06SVUSNE72> *Reply approve, adjust <change> or hold.* \u2014 Chief of Staff")
         r = slack("chat.postMessage", channel=APPROVALS_CH, text=text)
         if not r.get("ok"):
             raise SystemExit(f"post {g['key']}: {r.get('error')}")
@@ -357,7 +367,7 @@ def goal_spec(key, who, reply_ts, adjust=None):
         "intent": f"{g['owner']} goal from the {st.get('meeting', 'Q1 MA Pricing Review')}: {target}. {approval}",
         "criteria": f"Target: {target}. Guardrails: {g['guardrails']}. Owner: {g['owner']}. Bots: {g['bots']}. {approval}",
         "strategy": ("Read GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT (snow sql -c hcls_demo, warehouse GOAL_DRIVEN_DEMO_WH) "
-                     "for this goal's metrics and report the outcome (baseline / unchanged / changed / attention / achieved) "
+                     "for this goal's metric only (ord 1 MLR; outpatient PMPM may be cited as a driver, never as a goal status) and report the outcome (baseline / unchanged / changed / attention / achieved) "
                      "with the values. Do not post in Slack and do not create tasks from a goal check: the Chief of Staff's "
                      "fingerprint heartbeat runs the plan (skill gd-goal-steward). Respect the guardrails above."),
     }, indent=1))
@@ -374,12 +384,13 @@ def goal_ack(key, verb, reply_ts, goal_id=None, who="Jeevan"):
         live = {g["id"]: g for g in demo_goals()}
         if not goal_id or goal_id not in live:
             raise SystemExit(f"goal {goal_id} is not live for {GOAL_BOT}; create it first (goal-spec), then ack")
-        text = (f"[CoS] Goal live ({ {'approve': 'approved', 'adjust': 'adjusted'}[verb]} by {who}, reply {reply_ts}): {live[goal_id]['title']} | goal {goal_id} | "
-                f"cadence {live[goal_id].get('plan', {}).get('cadenceLabel', '')} + fingerprint heartbeat")
+        short = proposals()[key].get("short", key)
+        text = (f"[CoS] Approved{' with your change' if verb == 'adjust' else ''}, so the {short} is live. "
+                "We check it every weekday at 9:00 and the moment the numbers move. \u2014 Chief of Staff")
         p.update(status="LIVE", goal_id=goal_id, approved_by=who, reply_ts=reply_ts, verb=verb,
                  approved_at=datetime.now(timezone.utc).isoformat())
     elif verb == "reject":
-        text = f"[CoS] Rejected by {who} (reply {reply_ts}): no goal created for {key}."
+        text = "[CoS] On hold, so we have not started this goal. \u2014 Chief of Staff"
         p.update(status="REJECTED", reply_ts=reply_ts)
     else:
         raise SystemExit("verb must be approve, adjust or reject")
@@ -416,7 +427,7 @@ def heartbeat_day0(execute):
     if fp not in base:  # a run on the Day-0 fingerprint; with no goals the CoS ends silently
         c, r = http("POST", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}/run", body={})
         t0 = time.time()
-        while time.time() - t0 < 120 and fp not in ((heartbeat() or {}).get("checkState") or {}).get("summary", ""):
+        while time.time() - t0 < 300 and fp not in ((heartbeat() or {}).get("checkState") or {}).get("summary", ""):
             time.sleep(5)
         print(f"   heartbeat baseline run: HTTP {c}, baseline now {'Day 0' if fp in ((heartbeat() or {}).get('checkState') or {}).get('summary', '') else 'NOT updated'}")
 
@@ -433,6 +444,30 @@ def goal_check():
 
 
 # ---------- reset ----------
+# Same definition as sql/07_scorecard.sql: MLR status only, so no other metric can wake the bot (MLR-only demo).
+FINGERPRINT_VIEW_SQL = (
+    "CREATE OR REPLACE VIEW GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT AS "
+    "SELECT (SELECT LISTAGG(status, '|') WITHIN GROUP (ORDER BY ord) FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT WHERE ord = 1) "
+    "|| '#' || COALESCE((SELECT MAX(event_id) FROM GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS)::STRING, '0') fingerprint")
+RUN_LOCK = os.path.join(STATE, "run.lock")
+
+
+def run_lock(holder):
+    """One demo-wide lock: a reset (--yes) and a live E2E test never run at the same time (Snowy 2026-12-18).
+    Non-blocking: returns the open lock file (keep it referenced for the run), or exits with who holds it."""
+    import fcntl
+    os.makedirs(STATE, exist_ok=True)
+    f = open(RUN_LOCK, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        raise SystemExit(f"refused: the demo is busy ({f.read().strip() or 'another run'}). Wait for it to finish.")
+    f.seek(0); f.truncate()
+    f.write(f"{holder}, pid {os.getpid()}, since {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%SZ}"); f.flush()
+    return f
+
+
 def reset(execute):
     mode = "EXECUTE" if execute else "DRY RUN (pass --yes to execute)"
     print(f"Goal-Driven Actuary demo reset: {mode}")
@@ -446,8 +481,36 @@ def reset(execute):
         except Exception as e:  # keep going: every other item still resets
             errors.append(f"{name}: {e}"); print(f"   ERROR {e}")
 
+    def quiesce():
+        # A bot still finishing the last run (e.g. 'UM accepted: activate + monitor') would see the fresh Day-0 numbers
+        # and post into the clean channels after the marker (2026-12-20). Wait for in-flight demo tasks first.
+        step("0. Wait for demo bots to finish in-flight work")
+        t0 = time.time()
+        while True:
+            busy = [t for t in run_tasks() if t.get("working") or t.get("status") == "running"]
+            if not busy or not execute:
+                print(f"   {len(busy)} demo task(s) working" + ("" if busy else ", quiet") + f" after {int(time.time() - t0)}s")
+                break
+            if time.time() - t0 > 600:
+                print(f"   still working after 600s, continuing: {[t['title'][:50] for t in busy]}")
+                break
+            time.sleep(15)
+        # Restoring Day 0 moves MLR 88.66 -> 86.83; with last run's goal still live the heartbeat reads that as
+        # "recovered" and posts 'Goal met' after the Slack clear (2026-12-20). Pause it and drop the goals first;
+        # step 9 (heartbeat_day0) turns it back on and takes the Day-0 baseline.
+        if execute:
+            c, _ = http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"enabled": False})
+            print(f"   heartbeat paused: HTTP {c}")
+            for g in demo_goals(archived=True):
+                c, _ = http("DELETE", SNOWBOTS + "/goals/" + g["id"])
+                print(f"   deleted goal {g['id']} early: HTTP {c}")
+
     def sim():
         step("1. Simulation (GD_SIM_RESET)")
+        fp_ok = "ord = 1)" in val("SELECT GET_DDL('VIEW', 'GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT')")
+        print(f"   fingerprint view: {'MLR-only (ord 1)' if fp_ok else 'not MLR-only: will be replaced with the MLR-only view'}")
+        if execute and not fp_ok:  # MLR-only demo: before the Day-0 heartbeat baseline, so the new format is the baseline
+            sq(FINGERPRINT_VIEW_SQL); sq(f"GRANT SELECT ON VIEW {CORE}.GD_V_GOAL_FINGERPRINT TO ROLE PUBLIC")
         print("   now:", val("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT"),
               "| clock", val("SELECT current_sim_date FROM GOAL_DRIVEN_DEMO.CORE.GD_V_SIM_CONTEXT"),
               "| options", val("SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_OPTIONS"))
@@ -616,8 +679,18 @@ def reset(execute):
         if execute:
             save_state("watcher.json", {"seen_after": f"{time.time():.6f}", "handled": []})
 
-    for name, fn in [("sim", sim), ("ops", ops), ("slack", slack_clear), ("jira", jira_clean),
-                     ("tasks", task_clean), ("drive", drive_clean), ("v1.2", v12), ("watcher", watcher), ("goals", goals)]:
+    def console():
+        step("10. v2 presenter console (GD_CONSOLE_COMMANDS history, GD_CONSOLE_FACTS links; config_* kept)")
+        r = sq(f"SELECT (SELECT COUNT(*) FROM {CORE}.GD_CONSOLE_COMMANDS WHERE status <> 'RUNNING') c, "
+               f"(SELECT COUNT(*) FROM {CORE}.GD_CONSOLE_FACTS WHERE key NOT LIKE 'config%') f")[0]
+        print(f"   {r['C']} finished commands, {r['F']} facts")
+        if execute:
+            sq(f"DELETE FROM {CORE}.GD_CONSOLE_COMMANDS WHERE status <> 'RUNNING'")
+            sq(f"DELETE FROM {CORE}.GD_CONSOLE_FACTS WHERE key NOT LIKE 'config%' AND key <> 'agent_heartbeat'")
+
+    for name, fn in [("quiesce", quiesce), ("sim", sim), ("ops", ops), ("slack", slack_clear), ("jira", jira_clean),
+                     ("tasks", task_clean), ("drive", drive_clean), ("v1.2", v12), ("watcher", watcher), ("goals", goals),
+                     ("console", console)]:
         guard(name, fn)
     if execute:
         save_state("last_reset.json", {"at": datetime.now(timezone.utc).isoformat(), "errors": errors})
@@ -646,7 +719,8 @@ def verify(prior_errors=()):
                "(SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_OPTIONS) opts, "
                "(SELECT COUNT(*) FROM GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE) q, "
                "(SELECT value FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT WHERE ord=1) mlr")[0]
-        ok = (fp.startswith("on_track|on_track|on_track|on_track|on_track#") and str(r["CLK"]) == DAY0["clock"]
+        # fingerprint view is MLR-only (one goal): "on_track#<n>"; the older 5-goal form is still accepted
+        ok = (fp.split("#")[0].strip("|") and set(fp.split("#")[0].split("|")) == {"on_track"} and str(r["CLK"]) == DAY0["clock"]
               and int(r["OPTS"]) == 0 and int(r["Q"]) == 0 and abs(float(r["MLR"]) - DAY0["mlr"]) < 0.01)
         return ok, f"{fp}, clock {r['CLK']}, MLR {r['MLR']}, options {r['OPTS']}, quarantined {r['Q']}"
 
@@ -799,7 +873,7 @@ def dq_incident():
             f"claim_id + line_no were already loaded by the clean original **{e['ORIGINAL_BATCH']}**. "
             f"Paid on the copies: ${int(e['DUP_PAID']):,}. Sample keys: {e['SAMPLE']}.\n\n"
             f"**Impact now:** rolling MLR {sc[1][0]:.2f}% ({sc[1][1]}), MA OP PMPM ${sc[2][0]:.2f} ({sc[2][1]}), "
-            f"Tier-1 SLA {sc[3][0]:.2f}% ({sc[3][1]}). Without the copies: MLR 89.00%, OP PMPM $506.19.\n\n"
+            f"Without the copies MLR returns to the Day-0 level (86.83%, in the 86-87% band).\n\n"
             "**Evidence SQL:** `SELECT claim_id, line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*) > 1`\n\n"
             f"**Proposed fix (operational maintenance, no code change):** `CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('{DUP_BATCH}')` "
             f"quarantines only the copies; {e['ORIGINAL_BATCH']} is never touched. "
@@ -826,8 +900,8 @@ def remediate(key, approval="Claims Data Steward approved the [Decision] in #dem
     if r["status"] == "REMEDIATED":
         body += (f", {r['removed']:,} duplicate lines of {r['original_batch']} quarantined, close rerun.\n\n"
                  f"| Metric | Before | After |\n|---|---|---|\n| Rolling MLR | {r['mlr_before']}% | {r['mlr_after']}% |\n"
-                 f"| MA OP PMPM | ${r['op_pmpm_before']} | ${r['op_pmpm_after']} |\n| Tier-1 SLA | {r['sla_before']}% | {r['sla_after']}% |\n\n"
-                 "The spike remains; the MLR options are priced on the clean data. No code changed. "
+                 f"| MA OP PMPM | ${r['op_pmpm_before']} | ${r['op_pmpm_after']} |\n\n"
+                 "MLR is back in the 86-87% band from the data fix alone; no pricing action is needed. No code changed. "
                  "Root-cause follow-up: the Fix-it intake PR.")
     c = jira("addCommentToJiraIssue", {"issueIdOrKey": key, "commentBody": body, "contentFormat": "markdown"})
     tr = jira("getTransitionsForJiraIssue", {"issueIdOrKey": key}).get("transitions", [])
@@ -907,10 +981,18 @@ def release(pr):
         if info.get("reviewDecision") != "APPROVED":
             gh("pr", "review", pr, "-R", GH_REPO, "--approve", "-b", "Code owner: guard and test reviewed. Approved.")
         gh("pr", "merge", pr, "-R", GH_REPO, "--merge")
-    after = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    gh("workflow", "run", "dcm_deploy_prod.yml", "-R", GH_REPO, "-f", f"pr_number={pr}")
-    time.sleep(5)
-    r = wait_run("dcm_deploy_prod.yml", after)
+    for attempt in (1, 2):  # a GitHub API outage (503 in the approvals step, 2026-12-20) fails the run in ~13 s; retry once
+        after = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        gh("workflow", "run", "dcm_deploy_prod.yml", "-R", GH_REPO, "-f", f"pr_number={pr}")
+        time.sleep(5)
+        r = wait_run("dcm_deploy_prod.yml", after)
+        if r["conclusion"] == "success":
+            break
+        log = gh("run", "view", str(r.get("databaseId") or r["url"].rsplit("/", 1)[-1]), "-R", GH_REPO, "--log-failed", check=False)
+        if attempt == 2 or not any(x in log for x in ("Service Unavailable", "Bad Gateway", "ETIMEDOUT", "ECONNRESET")):
+            break
+        print(f"deploy run {r['url']} hit a GitHub outage; retrying once", flush=True)
+        time.sleep(30)
     guard = GUARD_TEXT in prod_proc_ddl()
     print(json.dumps({"pr": pr, "deploy_run": r["url"], "conclusion": r["conclusion"],
                       "prod_deployment": last_deployment(), "prod_has_fix": guard}))
@@ -926,6 +1008,32 @@ def say(channel, thread_ts, text):
     r = slack("chat.postMessage", **args)
     print(json.dumps({"ok": r.get("ok"), "ts": r.get("ts"), "error": r.get("error")}))
     return 0 if r.get("ok") else 1
+
+
+DECISION_KINDS = {"cleanup": ("duplicate", "remediate", "double-counted"), "options": ("opt-1", "site-of-care", "infusion")}
+
+
+def decision(kind, text):
+    """The ONLY way a [Decision] reaches #demo-gd-approvals. One per kind per Day 0, under a file lock, so two
+    Chief of Staff turns that start together cannot both post (Snowy 2026-12-19: two cleanup posts 30 s apart)."""
+    import fcntl
+    if kind not in DECISION_KINDS:
+        raise SystemExit(f"kind must be one of {sorted(DECISION_KINDS)}")
+    if not text.lstrip().startswith("[Decision]"):
+        text = "[Decision] " + text.lstrip()
+    os.makedirs(STATE, exist_ok=True)
+    with open(os.path.join(STATE, "decision.lock"), "a+") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)  # blocking: the second caller waits, then sees the first post
+        words = DECISION_KINDS[kind]
+        for m in since_marker(APPROVALS_CH):
+            t = m.get("text", "")
+            if "[Decision]" in t and not m.get("thread_ts", m["ts"]) != m["ts"] and any(w in t.lower() for w in words):
+                print(json.dumps({"ok": True, "posted": False, "existing_ts": m["ts"],
+                                  "note": f"a {kind} [Decision] is already posted since the last reset; not posting another"}))
+                return 0
+        r = slack("chat.postMessage", channel=APPROVALS_CH, text=text)
+        print(json.dumps({"ok": r.get("ok"), "posted": bool(r.get("ok")), "ts": r.get("ts"), "error": r.get("error")}))
+        return 0 if r.get("ok") else 1
 
 
 def replay():
@@ -947,6 +1055,365 @@ def replay():
                       "dup_keys_in_claims": int(r["DUP_KEYS"]), "inbox_rows": int(r["INBOX"]),
                       "dcm_test": "PASS" if t.returncode == 0 else "FAIL", "dcm_test_tail": (t.stdout or t.stderr).strip()[-200:]}))
     return 0 if guard and t.returncode == 0 and int(r["LOADED"]) == 0 else 1
+
+
+# ---------- v2 presenter console ----------
+# The console (SAR app GOAL_DRIVEN_DEMO.CORE.GD_PRESENTER_CONSOLE) runs the Snowflake-only steps itself and queues the
+# rest in GD_CONSOLE_COMMANDS. This agent runs on the presenter's laptop: it executes those commands (meeting pickup,
+# PR merge + gated deploy, full reset) and keeps GD_CONSOLE_FACTS current (goal state, Slack/Jira/PR links, Plan Ops).
+OFFICE_CH = "C0CSRM36PK9"
+CONSOLE_CMDS, CONSOLE_FACTS = f"{CORE}.GD_CONSOLE_COMMANDS", f"{CORE}.GD_CONSOLE_FACTS"
+
+
+class _Sf:
+    """One persistent connector session for the agent loop (snow sql per call is too slow at a 3 s poll)."""
+    def __init__(self):
+        self.c = None
+
+    def q(self, sql, params=None):
+        import snowflake.connector
+        for attempt in (1, 2):
+            try:
+                if self.c is None or self.c.is_closed():
+                    self.c = snowflake.connector.connect(connection_name=CONN, client_session_keep_alive=True)
+                    self.c.cursor().execute("USE WAREHOUSE GOAL_DRIVEN_DEMO_WH")
+                with self.c.cursor(snowflake.connector.DictCursor) as cur:
+                    cur.execute(sql, params)
+                    return cur.fetchall() if cur.description else []
+            except snowflake.connector.errors.ProgrammingError:
+                raise
+            except Exception:
+                self.c = None
+                if attempt == 2:
+                    raise
+
+
+def set_facts(sf, facts):
+    """facts: {key: (value, url)}; one MERGE per refresh."""
+    if not facts:
+        return
+    rows = [(k, None if v is None else str(v), u) for k, (v, u) in facts.items()]
+    sf.q(f"MERGE INTO {CONSOLE_FACTS} t USING (SELECT column1 key, column2 value, column3 url FROM VALUES "
+         + ",".join(["(%s,%s,%s)"] * len(rows)) + ") s ON t.key = s.key "
+         "WHEN MATCHED AND (EQUAL_NULL(t.value, s.value) = FALSE OR EQUAL_NULL(t.url, s.url) = FALSE) "
+         "THEN UPDATE SET value = s.value, url = s.url, updated_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ "
+         "WHEN NOT MATCHED THEN INSERT (key, value, url) VALUES (s.key, s.value, s.url)",
+         [x for r in rows for x in r])
+
+
+def console_fact(key, value, url=None):
+    """Bots record a console link or state, e.g. console-fact review_draft "<title>" <url>."""
+    set_facts(_Sf(), {key: (value, url)})
+    print(json.dumps({"ok": True, "key": key, "value": value, "url": url}))
+    return 0
+
+
+_permalinks = {}
+
+
+def permalink(ch, ts):
+    if (ch, ts) not in _permalinks:
+        r = slack("chat.getPermalink", channel=ch, message_ts=ts)
+        _permalinks[(ch, ts)] = r.get("permalink")
+    return _permalinks[(ch, ts)]
+
+
+def since_marker(ch):
+    msgs = sorted(channel_messages(ch, oldest=str(time.time() - 3 * 86400)), key=lambda m: float(m["ts"]))
+    marks = [i for i, m in enumerate(msgs) if m.get("text", "").startswith(SLACK_MARKER)]
+    return msgs[marks[-1] + 1:] if marks else msgs
+
+
+def monitor_setup():
+    """CoS/Reserving after the policy is ACTIVE: turn on realized-savings monitoring vs the 40/75/90 ramp."""
+    p = sq(f"SELECT option_id, policy_id, policy_status, effective_date FROM {CORE}.GD_V_OPS_PIPELINE WHERE policy_status = 'ACTIVE'")
+    if not p:
+        _, pols = app("GET", "/api/policies")
+        p = [{"OPTION_ID": x.get("option_id"), "POLICY_ID": x.get("policy_id"), "EFFECTIVE_DATE": x.get("effective_date")}
+             for x in (pols or []) if x.get("policy_status") == "ACTIVE"]
+    if not p:
+        raise SystemExit("no ACTIVE UM policy yet (Plan Operations or GD_V_OPS_PIPELINE): monitoring starts after activation")
+    o = sq(f"SELECT option_id, name, mlr_impact_pts, annual_savings_usd FROM {CORE}.GD_OPTIONS WHERE option_id = '{p[0]['OPTION_ID']}'")[0]
+    cfg = {r["PARAM"]: float(r["VALUE"]) for r in sq(f"SELECT param, value FROM {CORE}.GD_GOAL_CONFIG WHERE goal_key = 'sim'")}
+    ramp = [cfg["realization_ramp_m1"], cfg["realization_ramp_m2"], cfg["realization_ramp_m3plus"]]
+    pts = abs(float(o["MLR_IMPACT_PTS"]))
+    sav = float(o["ANNUAL_SAVINGS_USD"]) / 1e6
+    text = (f"[CoS] The infusion site-of-care policy is live, and we are now tracking whether the *${sav:.0f}M a year* shows up.\n"
+            f"Each month-end close, Reserving checks real savings against plan: {int(ramp[0] * 100)}% in month 1, "
+            f"{int(ramp[1] * 100)}% in month 2, {int(ramp[2] * 100)}% after that (about {pts:.1f} MLR points at full run-rate).\n"
+            "If a month lands under 90% of plan, we flag it to the Chief Actuary the same day. MLR returns to the band as the savings come in.\n"
+            "Details in thread. \u2014 Chief of Staff")
+    r = slack("chat.postMessage", channel=OFFICE_CH, text=text)
+    url = permalink(OFFICE_CH, r["ts"]) if r.get("ok") else None
+    set_facts(_Sf(), {"monitoring": ("on", url)})
+    print(json.dumps({"ok": bool(r.get("ok")), "monitoring": "on", "url": url, "option": o["OPTION_ID"]}))
+    return 0 if r.get("ok") else 1
+
+
+def refresh_console_facts(sf, slow):
+    f = {"agent_heartbeat": (f"{time.time():.0f}", None), "plan_ops_url": ("Plan Operations", APP)}
+    goals = [g for g in demo_goals() if g.get("status") == "active"]
+    f["goals_live"] = (len(goals), None)
+    if not slow:
+        return f
+    after = (load_state("last_reset.json") or {}).get("at", "1970-01-01T00:00:00Z")
+
+    def part(fn):  # one source failing (MCP token, gh, Slack) must not stop the others or the agent
+        try:
+            fn()
+        except BaseException as e:  # noqa: BLE001 - gd_mcp raises SystemExit on MCP errors
+            if isinstance(e, KeyboardInterrupt):
+                raise
+            print(time.strftime("%H:%M:%S"), f"facts {fn.__name__}:", str(e)[:200], flush=True)
+
+    def slack_links():
+        for ch in (OFFICE_CH, APPROVALS_CH):
+            for m in since_marker(ch):
+                t = m.get("text", "")
+                key = None
+                if ch == OFFICE_CH and "[Kickoff]" in t[:24]:
+                    key = "slack_kickoff"
+                elif ch == OFFICE_CH and "plan" in t[:160].lower() and "[Kickoff]" not in t and "tracking whether" not in t:
+                    key = "slack_plan"
+                elif ch == APPROVALS_CH and t.startswith(PROPOSAL_TAG):
+                    key = "slack_proposals"
+                elif ch == APPROVALS_CH and "[Decision]" in t:
+                    key = ("slack_dq_decision" if any(w in t.lower() for w in ("remediate", "duplicate", "double-counted", "counted twice"))
+                           else "slack_options_decision")
+                if key and (key not in f or key in ("slack_plan", "slack_options_decision")):
+                    if key == "slack_proposals" and key in f:
+                        continue  # link the first proposal
+                    f[key] = (None, permalink(ch, m["ts"]))
+
+    def jira_link():
+        inc = jira_issues(JIRA_RUN_JQL + ' AND labels = "gd-data-incident" ORDER BY created DESC')
+        if inc:
+            i = inc[0]
+            f["jira"] = (f"{i['key']} {i['fields']['status']['name']}", JIRA_BROWSE + i["key"])
+
+    def github():
+        prs = gh_json("pr", "list", "-R", GH_REPO, "--state", "all", "--head", FIX_BRANCH, "-L", "3",
+                      "--json", "number,url,state,mergedAt,createdAt") or []
+        prs = [p for p in prs if p["createdAt"] >= after[:19]]
+        if prs:
+            p = prs[0]
+            f["pr"] = (f"#{p['number']} {p['state'].lower()}", p["url"])
+            f["pr_merged"] = ("true" if p.get("mergedAt") else "false", None)
+        run = latest_run("dcm_deploy_prod.yml", after[:19])
+        if run:
+            f["deploy_run"] = (f"{run['status']} {run.get('conclusion') or ''}".strip(), run["url"])
+
+    def guard():
+        ddl = sf.q("SELECT GET_DDL('PROCEDURE','GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)') d")[0]["D"] or ""
+        f["guard_deployed"] = ("true" if GUARD_TEXT in ddl else "false", None)
+
+    def plan_ops():
+        c1, acts = app("GET", "/api/actions")
+        c2, pols = app("GET", "/api/policies")
+        if c1 == 200 and isinstance(acts, list):
+            a = next((x for x in acts if x.get("option_id") == "OPT-1"), None)
+            f["ops_action_status"] = ((a or {}).get("status"), APP)
+        if c2 == 200 and isinstance(pols, list):
+            p = next((x for x in pols if x.get("option_id") == "OPT-1"), None)
+            f["ops_policy_status"] = ((p or {}).get("policy_status"), APP)
+
+    for fn in (slack_links, jira_link, github, guard, plan_ops):
+        part(fn)
+    return f
+
+
+def _console_run(sf, c):
+    cid, cmd = c["CMD_ID"], c["CMD"]
+    args = json.loads(c["ARGS"]) if isinstance(c.get("ARGS"), str) and c["ARGS"] else (c.get("ARGS") or {})
+    try:
+        if cmd == "play_meeting":
+            mode = "notes"  # MEETING_NOTES_SPEC.md v1.3: no recording, no clip, no Zoom call
+            notes = ("Presenter console: the presenter pressed 'Hand to Chief of Staff' on the meeting-notes card 'Q1 MA Pricing Review'. "
+                     "Read the notes in goal_driven_demo/zoom_pickup/fallback_summary.json (source: meeting-notes; four Chief Actuary lines + summary, about MA MLR only). If it mentions anything other than MA MLR, the 85% floor, priced options or approval, do not filter it: post nothing and tell Snowy in the GD group chat what it contained. "
+                     "Post [Kickoff] in #demo-gd-actuary-office (C0CSRM36PK9) about the one MLR goal only: MA MLR 86-87% (line 1), never below 85% (line 2), options priced in MLR pts and $ (line 3), nothing moves without approval (line 4), then run "
+                     "`python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py goal-proposals \"Q1 MA Pricing Review\"` "
+                     "so the one [Goal proposal] (G1, MLR) lands in #demo-gd-approvals (C0CSRM35MSB), each number traced to its line "
+                     "(e.g. from line 1: \"eighty-six and a half\"). Owners confirm only in #demo-gd-approvals. "
+                     "Do NOT create any goal: goals are created only after the owner confirms a [Goal proposal]. "
+                     "If this turn has no Slack tool, post with demo_ops.py say.")
+            code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] Scene 0: meeting notes handed to Chief of Staff", "notes": notes,
+                                                             "personaId": GOAL_BOT, "project": "Goal-Driven Actuary Demo",
+                                                             "priority": "high", "start": True})
+            ok, res = code == 200, "CoS reading the meeting notes" if code == 200 else f"task HTTP {code}: {str(r)[:200]}"
+        elif cmd == "merge_pr":
+            prs = open_fix_prs()
+            if not prs:
+                raise SystemExit("no open Fix-it PR to merge yet")
+            out = subprocess.run([sys.executable, os.path.abspath(__file__), "release", str(prs[0]["number"])],
+                                 capture_output=True, text=True, timeout=1200)
+            ok, res = out.returncode == 0, (out.stdout or out.stderr).strip()[-600:]
+        elif cmd == "reset":
+            out = subprocess.run([sys.executable, os.path.abspath(__file__), "reset", "--yes"], capture_output=True, text=True, timeout=1800)
+            tail = (out.stdout or out.stderr).strip().splitlines()
+            ok, res = out.returncode == 0, " | ".join(tail[-3:])[-600:]
+        else:
+            ok, res = False, f"unknown agent command {cmd}"
+    except SystemExit as e:
+        ok, res = False, str(e)
+    except Exception as e:  # noqa: BLE001 - shown in the console log
+        ok, res = False, f"error: {e}"[:600]
+    sf.q(f"UPDATE {CONSOLE_CMDS} SET status = %s, done_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, result = %s WHERE cmd_id = %s",
+         ("DONE" if ok else "FAILED", res, cid))
+    print(time.strftime("%H:%M:%S"), cmd, "DONE" if ok else "FAILED", res[:160], flush=True)
+
+
+OPS = "python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py"
+# Jeevan 2026-12-18: every demo Slack post is leadership-friendly (gd-goal-steward references/slack-style.md).
+SLACK_STYLE_NOTE = ("\n\nSlack style (standing rule): lead with the business point in one sentence; money, members and MLR points, "
+                    "not systems; no table, view, procedure, batch-ID, SQL or JSON in the post (details in a thread reply or link); "
+                    "3-6 lines; a [Decision] = recommendation, impact ($ and MLR pts), what we ruled out, then 'Reply approve or hold'; "
+                    "'we', no bot jargon; sign by role (\u2014 Chief of Staff). Approvals are asked only in #demo-gd-approvals.")
+
+
+def cos_task(title, notes):
+    notes += SLACK_STYLE_NOTE
+    code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] " + title, "notes": notes, "personaId": GOAL_BOT,
+                                                     "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True})
+    return code == 200
+
+
+def console_wakes(sf, f):
+    """Story hand-offs nothing else wakes the Chief of Staff for. Each fires once per Day 0."""
+    at = (load_state("last_reset.json") or {}).get("at", "")
+    st = load_state("console_wakes.json") or {}
+    if st.get("reset_at") != at:
+        st = {"reset_at": at, "fired": []}
+    ev = {r["EVENT_TYPE"] for r in sf.q(f"SELECT DISTINCT event_type FROM {CORE}.GD_SIM_EVENTS")}
+    mlr = sf.q(f"SELECT value, status FROM {CORE}.GD_SCORECARD_SNAPSHOT WHERE ord = 1")[0]
+    get = lambda k: (f.get(k) or (None, None))
+    acts = {}
+    if get("ops_action_status")[0] == "ACCEPTED":
+        _, a = app("GET", "/api/actions")
+        acts = next((x for x in (a or []) if x.get("option_id") == "OPT-1"), {}) if isinstance(a, list) else {}
+    wakes = {
+        "part1_met": ("REMEDIATE_BATCH" in ev and mlr["STATUS"] == "on_track" and get("pr_merged")[0] == "true"
+                      and get("guard_deployed")[0] == "true" and "FEB_CLOSE" not in ev,
+                      "Part 1 goal met: post it",
+                      f"Presenter console: Part 1 is complete. Post ONE message in #demo-gd-actuary-office (C0CSRM36PK9) with `{OPS} say C0CSRM36PK9 - \"...\"`: "
+                      f"'[CoS] Part 1 done: MLR is back at *{float(mlr['VALUE']):.1f}%*, inside our 86-87% band, just by removing the double-counted claims. "
+                      f"No pricing action was needed.\\nThe code fix that blocks repeat files is reviewed, approved and live (<{get('pr')[1]}|pull request>, "
+                      f"logged in Jira {(get('jira')[0] or '').split(' ')[0]}). The data-feed score recovers on its own as the bad day ages out of the 30-day window. \u2014 Chief of Staff' "
+                      "Do not draft options and do not open new tasks. Then complete this task."),
+        "um_accepted": (bool(acts.get("action_id")),
+                        "UM Director accepted OPT-1: activate + monitor",
+                        f"Plan Operations shows action {acts.get('action_id')} (OPT-1) ACCEPTED by the UM Director. Now, in order: "
+                        f"1. `bash ~/Projects/goal-driven-actuary-demo/ops_v11/tests/cos_ops.sh activate {acts.get('action_id')}` (activate_policy via MCP; "
+                        "it is refused unless ACCEPTED). 2. Reply in the options [Decision] thread in #demo-gd-approvals: "
+                        "'[CoS] Approved and done: the UM Director accepted the infusion site-of-care policy, and it is now live in Plan Operations. "
+                        "It takes effect from the next month-end close. Details in thread. \u2014 Chief of Staff' (put the policy id in a thread reply, not the post). 3. Once GOAL_DRIVEN_DEMO.CORE.GD_V_OPS_PIPELINE shows "
+                        f"policy_status ACTIVE (mirror ~1 min; poll every 20 s), run `{OPS} monitor-setup` (posts the 40/75/90 monitor and marks Part 2 met). "
+                        "Never call GD_SIM_APPLY_OPTION. Use demo_ops.py say for Slack if this turn has no Slack tool."),
+        "review": (get("monitoring")[0] == "on",
+                   "Draft next month's review update",
+                   "Part 2 is met (UM policy active and monitored). Draft the update for next month's Chief Actuary review and post it in "
+                   f"#demo-gd-actuary-office (C0CSRM36PK9) with `{OPS} say C0CSRM36PK9 - \"[CoS] Draft for next month's review: ...\"`. Cover: "
+                   "Part 1 (duplicate resend, MLR breach and recovery, Jira + PR), Part 2 (Feb close OP infusion trend, OPT-1 approved by the "
+                   "Chief Actuary, UM Director accepted, policy active, OPT-4 refused below the 85% floor), what is being watched "
+                   "(realized savings vs the 40/75/90 ramp, MLR back in band expected as savings realize) and asks for the leaders. Read numbers from "
+                   "GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT, GD_OPTIONS and GD_V_REALIZATION_MONITOR (snow sql -c hcls_demo). Then record the link: "
+                   f"`{OPS} console-fact review_draft \"Next review update\" <permalink>` (get it with Slack chat.getPermalink or from the say output ts). "
+                   "Keep it under 180 words. Follow gd-goal-steward references/slack-style.md: business point first, $ and MLR points, no table, view, "
+                   "batch-ID or SQL in the post, signed '\u2014 Chief of Staff'."),
+        "epilogue": ("FAST_FORWARD" in ev and get("monitoring")[0] == "on",
+                     "Simulated 3 closes: refresh the review draft",
+                     "The presenter fast-forwarded 3 closes (SIMULATED). Reply in the thread of your '[CoS] Draft for next month's review' post with "
+                     "'[CoS] Simulated: 3 months later ...': realized vs expected ramp per month from GOAL_DRIVEN_DEMO.CORE.GD_V_REALIZATION_MONITOR and the "
+                     "rolling MLR now from GD_SCORECARD_SNAPSHOT. Label it simulated. Say it in dollars and MLR points (no view or table names), "
+                     "3-6 lines, signed '\u2014 Chief of Staff'."),
+    }
+    # Fix-it hand-off: if the PR has not been opened 2 min after the remediation, start the queued Fix-it task
+    # (or open one), so Part 1 never stalls on a task the Chief of Staff queued but did not start.
+    rem_age = sf.q(f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) s FROM {CORE}.GD_SIM_EVENTS "
+                   "WHERE event_type = 'REMEDIATE_BATCH'")[0]["S"]
+    if rem_age is not None and rem_age > 120 and not get("pr")[1] and "fixit" not in st["fired"]:
+        key = (get("jira")[0] or "").split(" ")[0]
+        # only tasks for THIS run's Jira key count; an old run's open task (e.g. COCD-15) is never restarted
+        fx = [t for t in tasks() if t.get("personaId") == "gd-fixit-engineer" and t.get("status") == "open"
+              and "fix-it" in t["title"].lower() and key and key in t["title"]]
+        q = [t for t in fx if not t.get("working")]
+        if any(t.get("working") for t in fx):
+            ok = True  # already running
+        elif q:
+            ok = http("POST", SNOWBOTS + f"/tasks/{q[0]['id']}/start", body={})[0] == 200
+        else:
+            ok = http("POST", SNOWBOTS + "/tasks", body={"title": f"[GD run] Fix-it PR for {key}", "personaId": "gd-fixit-engineer",
+                      "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True,
+                      "notes": f"Run `{OPS} fixit-pr {key}` and post the PR URL with `{OPS} say C0CSRM36PK9 - \"[CoS] Fix-it PR for {key}: <url>\"`."})[0] == 200
+        if ok:
+            st["fired"].append("fixit"); print(time.strftime("%H:%M:%S"), "started Fix-it hand-off", flush=True)
+    for k, (cond, title, notes) in wakes.items():  # noqa: B007
+        if cond and k not in st["fired"] and cos_task(title, notes):
+            st["fired"].append(k)
+            print(time.strftime("%H:%M:%S"), "woke CoS:", k, flush=True)
+    # A wake task created while the CoS was busy can stay queued (never started): 'Draft next month's review update'
+    # sat open on 2026-12-20. Re-start any open, idle [GD run] CoS task older than 2 min, at most 3 times each.
+    kicks = st.setdefault("kicks", {})
+    now_ms = time.time() * 1000
+    for t in tasks():
+        if (t.get("personaId") == GOAL_BOT and t.get("status") == "open" and not t.get("working")
+                and t["title"].startswith("[GD run]") and now_ms - (t.get("createdAt") or now_ms) > 120000
+                and kicks.get(t["id"], 0) < 3):
+            c, _ = http("POST", SNOWBOTS + f"/tasks/{t['id']}/start", body={})
+            kicks[t["id"]] = kicks.get(t["id"], 0) + 1
+            print(time.strftime("%H:%M:%S"), f"re-started queued CoS task ({kicks[t['id']]}/3): {t['title'][:60]} HTTP {c}", flush=True)
+    save_state("console_wakes.json", st)
+
+
+HB_AFTER = ("feed_resend", "feb_close", "fast_forward")  # APP steps that move the scorecard
+
+
+def _kick_heartbeat(cmd, cid):
+    """Run the CoS heartbeat now instead of waiting up to 5 min for its schedule (same call as heartbeat_day0)."""
+    try:
+        c, _ = http("POST", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}/run", body={})
+        print(time.strftime("%H:%M:%S"), f"heartbeat run after {cmd} #{cid}: HTTP {c}", flush=True)
+    except Exception as e:  # noqa: BLE001 - the scheduled heartbeat still catches it
+        print(time.strftime("%H:%M:%S"), f"heartbeat run after {cmd} #{cid} failed: {e}", flush=True)
+
+
+def console_agent():
+    import threading
+    sf, last_slow = _Sf(), 0
+    done_sql = (f"SELECT cmd_id, cmd FROM {CONSOLE_CMDS} WHERE runner = 'APP' AND status = 'DONE' "
+                f"AND cmd IN ({', '.join(repr(c) for c in HB_AFTER)})")
+    hb_seen = {r["CMD_ID"] for r in sf.q(done_sql)}  # only steps that finish after the agent starts
+    # Commands queued while the agent was down are stale (e.g. yesterday's run): never replay them on start.
+    sf.q(f"UPDATE {CONSOLE_CMDS} SET status = 'EXPIRED', done_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, "
+         "result = 'expired: queued while the agent was offline, or orphaned by an agent that stopped' "
+         "WHERE (runner = 'AGENT' AND status = 'RUNNING') "  # only this agent runs AGENT commands: a RUNNING one is orphaned
+         "OR (status IN ('PENDING', 'RUNNING') AND requested_ts < DATEADD(minute, -10, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ))")
+    print(f"console agent: polling {CONSOLE_CMDS} every 3s; facts every 3s (links every 15s)", flush=True)
+    while True:
+        try:
+            for c in sf.q(f"SELECT cmd_id, cmd, args FROM {CONSOLE_CMDS} WHERE runner = 'AGENT' AND status = 'PENDING' ORDER BY cmd_id"):
+                n = sf.q(f"UPDATE {CONSOLE_CMDS} SET status = 'RUNNING', started_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ "
+                         "WHERE cmd_id = %s AND status = 'PENDING'", (c["CMD_ID"],))
+                print(time.strftime("%H:%M:%S"), "run", c["CMD"], c["CMD_ID"], flush=True)
+                threading.Thread(target=_console_run, args=(_Sf(), c), daemon=True).start()
+            for r in sf.q(done_sql):
+                if r["CMD_ID"] not in hb_seen:
+                    hb_seen.add(r["CMD_ID"])
+                    threading.Thread(target=_kick_heartbeat, args=(r["CMD"], r["CMD_ID"]), daemon=True).start()
+            slow = time.time() - last_slow > 15
+            f = refresh_console_facts(sf, slow)
+            set_facts(sf, f)
+            if slow:
+                last_slow = time.time()
+                known = {r["KEY"]: (r["VALUE"], r["URL"]) for r in sf.q(f"SELECT key, value, url FROM {CONSOLE_FACTS}")}
+                console_wakes(sf, known)
+            save_state("console_agent_heartbeat.json", {"at": time.time()})
+        except BaseException as e:  # noqa: BLE001 - keep polling (gd_mcp raises SystemExit)
+            if isinstance(e, KeyboardInterrupt):
+                raise
+            print(time.strftime("%H:%M:%S"), "agent error:", str(e)[:300], flush=True)
+        if "--once" in sys.argv:
+            return 0
+        time.sleep(3)
 
 
 # ---------- preflight ----------
@@ -1044,7 +1511,7 @@ def preflight():
     def c_goal_api():
         c, r = http("GET", SNOWBOTS + f"/goals?botId={GOAL_BOT}")
         spec = proposals()
-        return c == 200 and "goals" in r and len(spec) == 2, f"SnowBots /goals reachable; {len(spec)} proposals in zoom_pickup/goal_proposals.json"
+        return c == 200 and "goals" in r and len(spec) == 1, f"SnowBots /goals reachable; {len(spec)} proposal (G1 only) in zoom_pickup/goal_proposals.json"
 
     chk("v1.3 goal API + proposals", c_goal_api)
     rc = table(rows)
@@ -1055,6 +1522,7 @@ def preflight():
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "reset"
     if cmd == "reset":
+        _lock = run_lock("reset") if "--yes" in sys.argv else None  # a dry run changes nothing, so it needs no lock
         sys.exit(reset("--yes" in sys.argv))
     if cmd == "verify":
         sys.exit(verify())
@@ -1080,6 +1548,14 @@ if __name__ == "__main__":
         sys.exit(goals_cmd())
     if cmd == "goal-check":
         sys.exit(goal_check())
+    if cmd == "console-agent":
+        sys.exit(console_agent())
+    if cmd == "console-fact":
+        sys.exit(console_fact(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None))
+    if cmd == "monitor-setup":
+        sys.exit(monitor_setup())
+    if cmd == "decision":
+        sys.exit(decision(sys.argv[2], " ".join(sys.argv[3:])))
     if cmd == "say":
         sys.exit(say(sys.argv[2], sys.argv[3], " ".join(sys.argv[4:])))
     sys.exit(__doc__)

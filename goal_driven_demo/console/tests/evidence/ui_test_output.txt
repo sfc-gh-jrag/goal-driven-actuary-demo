@@ -1,0 +1,46 @@
+PASS one MLR goal tile renders (MLR-only)
+PASS light mode is the default
+PASS step tracker shows 4 parts
+PASS opens on the meeting-notes card
+PASS Hand to Chief of Staff button present
+PASS no clip / video path
+PASS six controls, gated
+PASS fits 1440x900 light meeting
+PASS fits 1440x900 light goals
+PASS fits 1440x900 light options
+PASS fits 1440x900 light monitor
+PASS fits 1440x900 light activity
+PASS fits 1440x900 dark meeting
+PASS fits 1440x900 dark goals
+PASS fits 1440x900 dark options
+PASS fits 1440x900 dark monitor
+PASS fits 1440x900 dark activity
+PASS fits 1280x720 light meeting
+PASS fits 1280x720 light goals
+PASS fits 1280x720 light options
+PASS fits 1280x720 light monitor
+PASS fits 1280x720 light activity
+PASS fits 1280x720 dark meeting
+PASS fits 1280x720 dark goals
+PASS fits 1280x720 dark options
+PASS fits 1280x720 dark monitor
+PASS fits 1280x720 dark activity
+PASS fits 1920x1080 light meeting
+PASS fits 1920x1080 light goals
+PASS fits 1920x1080 light options
+PASS fits 1920x1080 light monitor
+PASS fits 1920x1080 light activity
+PASS fits 1920x1080 dark meeting
+PASS fits 1920x1080 dark goals
+PASS fits 1920x1080 dark options
+PASS fits 1920x1080 dark monitor
+PASS fits 1920x1080 dark activity
+PASS filter kept across pane switches
+PASS activity pane stayed mounted (hidden, not removed)
+PASS tab, filter and narrative position survive reload
+PASS notes open with the console step
+PASS notes follow console navigation
+PASS notes Next moves the console
+PASS theme syncs to the notes window
+PASS notes window closes when the console reloads
+ALL PASS

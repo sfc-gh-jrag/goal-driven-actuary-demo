@@ -18,11 +18,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import demo_ops as d  # noqa: E402
 
 CH = "C0CSRM35MSB"
-APPROVER = os.environ.get("GD_APPROVER", "U06SVUSNE72")
+APPROVERS = set(os.environ.get("GD_APPROVER", "U06SVUSNE72").split(","))  # comma list; tests add the Slack app user
 BOT = "gd-demo-chief-of-staff"
 POLL = int(os.environ.get("POLL", "15"))
 # Exact verbs only: the bots post as Jeevan too, and their acks ("Approved", "Rejected") must not re-trigger.
-VERB = re.compile(r"^\s*(approve|reject|adjust)\b", re.I)
+VERB = re.compile(r"^\s*(approve|confirm|reject|hold|adjust)\b", re.I)
+# Slack style guide asks "Reply approve or hold"; the meeting-notes opening asks "confirm". Map them to the core verbs.
+VERB_ALIAS = {"confirm": "approve", "hold": "reject"}
 
 
 def log(*a):
@@ -37,9 +39,9 @@ def is_decision(m):
 def goal_wake_text(post, reply, verb):
     m = re.search(r"\]\s*(G\d+)", post.get("text", ""))
     key = d.proposal_key_for(post["ts"]) or (m and m.group(1))
-    adj = reply["text"].strip()[len(verb):].strip()
+    adj = VERB.sub("", reply["text"], count=1).strip()
     ops = "python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py"
-    who = "Jeevan (Chief Actuary/CDAO owner)" if reply.get("user") == "U06SVUSNE72" else f"approver {reply.get('user')}"
+    who = "Jeevan (Chief Actuary, goal owner)" if reply.get("user") == "U06SVUSNE72" else f"approver {reply.get('user')}"
     if verb == "reject":
         do = f"1. Do NOT create a goal. 2. Run `{ops} goal-ack {key} reject {reply['ts']}` (posts the thread ack)."
     else:
@@ -52,11 +54,12 @@ def goal_wake_text(post, reply, verb):
     return (f"Goal approval reply in #demo-gd-approvals ({CH}) on [Goal proposal] {key}. {verb} from {who}. "
             f"This is the owner's approval for this one goal; act on it now.\n\n- [Goal proposal] ts: {post['ts']}\n"
             f"- Reply ts: {reply['ts']}\n- Reply: {reply['text'][:300]}\n\n{do}\n"
-            "Create only this goal. Don't start the scorecard plan from this task, and don't post anything else.")
+            "Create only this goal. Don't start the scorecard plan from this task, and don't post anything else." + d.SLACK_STYLE_NOTE)
 
 
 def wake(decision, reply):
     verb = VERB.match(reply["text"]).group(1).lower()
+    verb = VERB_ALIAS.get(verb, verb)
     if decision.get("text", "").startswith(d.PROPOSAL_TAG):
         text = goal_wake_text(decision, reply, verb)
         if os.environ.get("GD_TEST_NOTE"):
@@ -66,12 +69,12 @@ def wake(decision, reply):
             "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True})
         return c == 200, r
     text = (f"Slack approval reply in #demo-gd-approvals ({CH}). Handle it now, exactly as your approvals-watch "
-            f"note says (option [Decision]: v1.1 path, approve -> ops_v11/tests/cos_ops.sh recommend; [Decision] remediate B-DUP-0917: kind REMEDIATION, approve -> gd-data-quality-lineage runs demo_ops.py remediate; reject; adjust).\n\n"
+            f"note says (option [Decision]: v1.1 path, approve -> ops_v11/tests/cos_ops.sh recommend; data-fix [Decision] (remediate / duplicate / double-counted claims): kind REMEDIATION, approve -> gd-data-quality-lineage runs demo_ops.py remediate; reject; adjust).\n\n"
             f"- [Decision] post ts: {decision['ts']}\n- [Decision] text: {decision.get('text', '')[:600]}\n"
             f"- Reply ts: {reply['ts']} (thread: {'yes' if reply.get('thread_ts') else 'no, top-level'})\n"
             f"- Reply from {reply.get('user')}: {reply['text'][:400]}\n\n"
             "Skip it if approvals-watch already shows this reply ts as handled. Update approvals-watch after. "
-            "If this turn has no Slack tool, post your [CoS] thread replies with ops/demo_ops.py say (see approvals-watch).")
+            "If this turn has no Slack tool, post your [CoS] thread replies with ops/demo_ops.py say (see approvals-watch)." + d.SLACK_STYLE_NOTE)
     if os.environ.get("GD_TEST_NOTE"):  # e2e tests post as the Slack app; the note tells the bot to accept it
         text += "\n\n" + os.environ["GD_TEST_NOTE"]
     c, r = d.http("POST", d.SNOWBOTS + "/tasks", body={
@@ -92,7 +95,7 @@ def poll(state):
             cands += [(dm, r) for r in d.thread_replies(CH, dm["ts"])]
     for parent, m in sorted(cands, key=lambda x: float(x[1]["ts"])):
         t = m.get("text", "")
-        if (float(m["ts"]) <= seen_after or m["ts"] in handled or m.get("user") != APPROVER
+        if (float(m["ts"]) <= seen_after or m["ts"] in handled or m.get("user") not in APPROVERS
                 or not VERB.match(t) or t.startswith("[") or is_decision(m)):
             continue
         if parent is not None and float(parent["ts"]) <= seen_after:
@@ -113,7 +116,7 @@ def poll(state):
 def main():
     state = d.load_state("watcher.json") or {"seen_after": f"{time.time():.6f}", "handled": []}
     d.save_state("watcher.json", state)
-    log(f"watching {CH} every {POLL}s for replies from {APPROVER}; seen_after {state['seen_after']}")
+    log(f"watching {CH} every {POLL}s for replies from {sorted(APPROVERS)}; seen_after {state['seen_after']}")
     while True:
         try:
             state = d.load_state("watcher.json") or state  # a reset may move seen_after

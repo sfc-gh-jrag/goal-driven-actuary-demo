@@ -1,5 +1,5 @@
 -- Goal-Driven Actuary :: Phase 0 :: 01 seed (read-only masters). Deterministic (HASH-based).
--- Tunables: premium PMPM 3080; ancillary line ~$13.7; spike line ~$7,129 (Dec OP PMPM ~$506 vs $303 priced; 41% persists from Jan-2027); Dec OP scale 0.93.
+-- Tunables: premium PMPM 3080; ancillary LAB line ~$96 (v2: the B-DUP-0917 resend alone lifts MLR 86.83 -> 88.43, breach); spike line ~$7,129 (41% persists from Jan-2027); Dec OP base scale 0.515 (offsets the LAB lines so Day 0 stays 86.83 / OP $305).
 USE ROLE ACCOUNTADMIN; USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN_DEMO.CORE;
 
 CREATE OR REPLACE TABLE GOAL_DRIVEN_DEMO.CORE.GD_SEED_MEMBERS AS
@@ -42,7 +42,7 @@ c AS (
       WHEN 'PROFESSIONAL' THEN CASE WHEN u_lag<0.5 THEN 0 WHEN u_lag<0.8 THEN 1 WHEN u_lag<0.95 THEN 2 ELSE 3 END
       ELSE IFF(u_lag<0.9,0,1) END lag,
     CASE category WHEN 'INPATIENT' THEN 30000 WHEN 'OUTPATIENT' THEN 5050 WHEN 'PROFESSIONAL' THEN 8750 ELSE 19175 END
-      * (0.8+0.4*u_amt) * POWER(1.004, idx-23) * IFF(category='OUTPATIENT' AND idx=23, 0.93, 1)
+      * (0.8+0.4*u_amt) * POWER(1.004, idx-23) * IFF(category='OUTPATIENT' AND idx=23, 0.515, 1)
       -- 2027 seasonality (revealed only after the Dec-2026 close, so Day-0 numbers are unchanged): Jan / Feb (short month) / Mar
       * DECODE(idx, 24, 0.995, 25, 0.969, 26, 0.995, 1) amt
   FROM b)
@@ -53,11 +53,11 @@ SELECT 'C'||TO_CHAR(svc,'YYYYMM')||LPAD(n,4,'0') claim_id, 1 line_no, 'M'||LPAD(
   DATEADD(hour,4,DATEADD(day,4,DATEADD(month,lag,svc)))::TIMESTAMP_NTZ load_ts
 FROM c
 UNION ALL
--- Lakeside 837 batch B-LKS-0917: 1,842 low-dollar OP ancillary LAB lines (~$14) loaded on incident day; the dup batch copies these.
+-- Lakeside 837 batch B-LKS-0917: 1,842 OP ancillary LAB lines (~$96) loaded on incident day; the dup batch copies these.
 -- Kept out of INFUSION so they cannot be confused with the spike's high-cost biologic infusions.
 SELECT 'CLKS2612'||LPAD(n,5,'0'), 1, 'M'||LPAD(ABS(HASH(n,'amem'))%2000+1,5,'0'),
   '2026-12-01'::DATE, '2026-12-01'::DATE, 'OUTPATIENT', 'LAB', 'Lakeside Health',
-  ROUND(13.7*(0.5+(ABS(HASH(n,'aamt'))%100000)/100000.0)/0.92,2), ROUND(13.7*(0.5+(ABS(HASH(n,'aamt'))%100000)/100000.0),2),
+  ROUND(96*(0.5+(ABS(HASH(n,'aamt'))%100000)/100000.0)/0.92,2), ROUND(96*(0.5+(ABS(HASH(n,'aamt'))%100000)/100000.0),2),
   'B-LKS-0917', '2027-01-05 05:10:00'::TIMESTAMP_NTZ
 FROM (SELECT ROW_NUMBER() OVER (ORDER BY SEQ4())-1 n FROM TABLE(GENERATOR(ROWCOUNT=>1842)));
 

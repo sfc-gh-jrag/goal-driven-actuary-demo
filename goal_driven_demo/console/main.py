@@ -1,0 +1,287 @@
+"""GD Presenter Console: drives the two-part Goal-Driven Actuary demo (synthetic data).
+
+Snowflake-only steps run here (feed resend, February close, fast-forward). Steps that touch Slack, Jira,
+GitHub, SnowBots or the full reset are queued in GD_CONSOLE_COMMANDS for the laptop agent
+(demo_ops.py console-agent), which also keeps GD_CONSOLE_FACTS (links, goal and PR state) current.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+
+import snowflake.connector
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from snowflake_access import CALLER_TOKEN_HEADER, owner_connection
+
+log = logging.getLogger("gd-console")
+CORE = "GOAL_DRIVEN_DEMO.CORE"
+WH = "GOAL_DRIVEN_DEMO_WH"
+HERE = Path(__file__).parent
+STATIC = HERE / "static"
+STALE_AGENT_S = 45
+
+# cmd -> (runner, SQL or None). AGENT commands are executed by demo_ops.py console-agent on the laptop.
+COMMANDS = {
+    "play_meeting": ("AGENT", None),
+    "feed_resend": ("APP", f"CALL {CORE}.GD_SIM_FEED_RESEND()"),
+    "merge_pr": ("AGENT", None),
+    "feb_close": ("APP", f"CALL {CORE}.GD_SIM_FEB_CLOSE()"),
+    "fast_forward": ("APP", f"CALL {CORE}.GD_SIM_FAST_FORWARD(3)"),
+    "reset": ("AGENT", None),
+}
+
+_lock = threading.Lock()
+_conn = None
+
+
+def q(sql: str, params=None) -> list[dict]:
+    """Owner's rights: the console reads and drives demo state, the same for every presenter."""
+    global _conn
+    with _lock:
+        for attempt in (1, 2):
+            try:
+                if _conn is None or _conn.is_closed():
+                    _conn = owner_connection()
+                    _conn.cursor().execute(f"USE WAREHOUSE {WH}")
+                with _conn.cursor(snowflake.connector.DictCursor) as cur:
+                    cur.execute(sql, params)
+                    return cur.fetchall() if cur.description else []
+            except snowflake.connector.errors.ProgrammingError:
+                raise
+            except Exception:
+                log.exception("snowflake error (attempt %s)", attempt)
+                _conn = None
+                if attempt == 2:
+                    raise
+    return []
+
+
+def facts() -> dict:
+    return {r["KEY"]: {"value": r["VALUE"], "url": r["URL"], "ts": str(r["UPDATED_TS"])}
+            for r in q(f"SELECT key, value, url, updated_ts FROM {CORE}.GD_CONSOLE_FACTS")}
+
+
+def fv(f, k, default=None):
+    return (f.get(k) or {}).get("value", default)
+
+
+def compute(sc, ev, f, pipe, cmds):
+    """Step tracker, gates and the current narrative step, all from Snowflake state."""
+    types = [e["EVENT_TYPE"] for e in ev]
+    mlr = next((s for s in sc if s["ORD"] == 1), {})
+    op = next((s for s in sc if s["ORD"] == 2), {})
+    resend = [e for e in ev if e["EVENT_TYPE"] == "FEED_RESEND"]
+    loaded = any("in claims 0" not in (e["DETAIL"] or "") for e in resend)
+    act = next((p for p in pipe if p.get("OPTION_ID") == "OPT-1"), {})
+    ops_action = fv(f, "ops_action_status") or act.get("ACTION_STATUS")
+    ops_policy = fv(f, "ops_policy_status") or act.get("POLICY_STATUS")
+    goals_live = int(fv(f, "goals_live", "0") or 0)
+    pending = {c["CMD"] for c in cmds if c["STATUS"] in ("PENDING", "RUNNING")}
+    played = any(c["CMD"] == "play_meeting" and c["STATUS"] in ("DONE", "RUNNING", "PENDING") for c in cmds) or bool(f.get("slack_kickoff"))
+    in_band = mlr.get("STATUS") == "on_track"
+
+    s0 = [
+        ("meeting", "Meeting notes handed to Chief of Staff", played),
+        ("kickoff", "Bot posts [Kickoff] + goal proposal", bool(f.get("slack_proposals"))),
+        ("goals", "Chief Actuary approves in Slack: goal live", goals_live >= 1),
+    ]
+    remediated = "REMEDIATE_BATCH" in types
+    pr_merged = fv(f, "pr_merged") == "true"
+    p1 = [
+        ("breach", "Duplicate claims load: MLR breaches the band", bool(resend) and loaded),
+        ("routed", "Chief of Staff routes to Data Quality", bool(f.get("slack_plan")) or bool(f.get("jira"))),
+        ("jira", "Data Quality opens Jira + recommends cleanup", bool(f.get("jira"))),
+        ("remediated", "Approved: GD_SP_REMEDIATE_BATCH", remediated),
+        ("pr", "Fix-it PR merged + gated deploy", pr_merged and fv(f, "guard_deployed") == "true"),
+    ]
+    p1_met = remediated and in_band and p1[4][2]
+    accepted = ops_action in ("ACCEPTED", "ENABLED")
+    p2 = [
+        ("trend", "Provider claims spike: MLR breaches again", "FEB_CLOSE" in types),  # logged after the close refreshed the scorecard
+        ("actuarial", "Chief Actuary approves OPT-1 in Slack", bool(ops_action)),
+        ("um", "UM Director accepts in the UM application", accepted),
+        ("policy", "Agent activates the UM policy upstream", ops_policy == "ACTIVE"),
+        ("monitoring", "Monitoring: realized vs 40/75/90", fv(f, "monitoring") == "on"),
+    ]
+    p2_met = p2[3][2] and p2[4][2]
+    close = [("epilogue", "Simulated: 3 months later", "FAST_FORWARD" in types),
+             ("review", "Bot drafts next month's review update", bool(f.get("review_draft")))]
+
+    def mk(steps, active):
+        out, cur = [], not active  # only the part being presented has a current step
+        for k, label, done in steps:
+            st = "done" if done else ("current" if not cur else "todo")
+            cur = cur or not done
+            out.append({"key": k, "label": label, "state": st})
+        return out
+
+    gates = {
+        "play_meeting": goals_live < 1,
+        "feed_resend": goals_live >= 1 and (not resend or pr_merged),
+        "merge_pr": bool(f.get("pr")) and not pr_merged,
+        "feb_close": p1_met and "FEB_CLOSE" not in types,
+        "fast_forward": p2_met and "FAST_FORWARD" not in types,
+        "reset": True,
+    }
+    for c in pending:
+        if c in gates:
+            gates[c] = False
+    waiting = who_is_up(f, gates, pending, s0, p1, p2, close, remediated, accepted, ops_action, types)
+    order = [("s0", s0, goals_live >= 1), ("p1", p1, p1_met), ("p2", p2, p2_met), ("close", close, close[1][2])]
+    current = next(((pid, k) for pid, st, met in order for k, _, d in st if not d), ("close", "review"))
+    return {
+        "parts": {pid: {"steps": mk(st, pid == current[0]), "met": met} for pid, st, met in order},
+        "gates": gates, "pending": sorted(pending), "current": {"part": current[0], "step": current[1]},
+        "mlr_in_band": in_band, "op_status": op.get("STATUS"), "waiting": waiting,
+    }
+
+
+def who_is_up(f, gates, pending, s0, p1, p2, close, remediated, accepted, ops_action, types):
+    """The one thing the presenter needs next: a human gate (who, where, link), the bots at work, or the next button."""
+    url = lambda k: (f.get(k) or {}).get("url")
+    done = lambda steps, k: next(x for x in steps if x[0] == k)[2]
+    human = lambda who, what, k, where="Slack": {"kind": "human", "who": who, "what": what, "where": where, "url": url(k)}
+    bots = lambda what: {"kind": "bots", "who": "Agents working", "what": what}
+    btn = lambda n, what: {"kind": "press", "who": "Your move", "what": f"Press {n}: {what}"}
+    if pending:
+        return bots("Running " + ", ".join(sorted(pending)).replace("_", " ") + "…")
+    if not done(s0, "meeting"):
+        return btn(1, "hand the meeting notes to the Chief of Staff")
+    if not done(s0, "kickoff"):
+        return bots("Chief of Staff is turning the meeting notes into one MLR goal")
+    if not done(s0, "goals"):
+        return human("Chief Actuary", "approve the MLR goal proposal", "slack_proposals")
+    if not done(p1, "breach"):
+        return btn(2, "the claims vendor resends September's file")
+    if not done(p1, "jira"):
+        return bots("Chief of Staff spotted the breach; Data Quality is tracing it and opening Jira")
+    if not remediated:
+        if f.get("slack_dq_decision"):
+            return human("Claims Data Steward", "approve the cleanup recommendation", "slack_dq_decision")
+        return bots("Data Quality is drafting the cleanup recommendation")
+    if gates.get("merge_pr"):
+        return {**human("Code owner", "review and approve the fix PR, then press 2b", "pr", "GitHub")}
+    if not done(p1, "pr"):
+        return bots("Fix-it Engineer is opening the code-fix PR" if not f.get("pr") else "CI/CD is deploying the fix to PROD")
+    if "FEB_CLOSE" not in types:
+        return btn(3, "run the February close (provider claims spike)")
+    if not ops_action:
+        if f.get("slack_options_decision"):
+            return human("Chief Actuary", "approve OPT-1 (site-of-care steering)", "slack_options_decision")
+        return bots("Chief of Staff routed the spike to Trend and Reserving; they are pricing options")
+    if not accepted:
+        return human("UM Director", "accept the policy in the UM application", "plan_ops_url", "UM application")
+    if not done(p2, "monitoring"):
+        return bots("Agent is activating the policy upstream and setting up monitoring")
+    if "FAST_FORWARD" not in types:
+        return btn(4, "fast-forward 3 closes (simulated epilogue)")
+    if not done(close, "review"):
+        return bots("Chief of Staff is drafting next month's review update")
+    return {"kind": "done", "who": "Story complete", "what": "Goal loop closed: meeting → goal → agents → humans approve → systems of record"}
+
+
+app = FastAPI(title="GD Presenter Console")
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/api/config")
+def config():
+    try:
+        plan_ops = fv(facts(), "plan_ops_url")
+    except Exception:
+        plan_ops = None
+    return {"plan_ops_url": plan_ops}
+
+
+@app.get("/api/state")
+def state(request: Request):
+    try:
+        sc = q(f"SELECT ord, goal, metric, value, target, status, reason FROM {CORE}.GD_SCORECARD_SNAPSHOT WHERE ord = 1")  # MLR-only: one G1 tile
+        ctx = q(f"SELECT current_sim_date, data_month FROM {CORE}.GD_V_SIM_CONTEXT")
+        ev = q(f"SELECT event_id, event_ts, event_type, detail FROM {CORE}.GD_SIM_EVENTS ORDER BY event_id DESC LIMIT 40")
+        f = facts()
+        cmds = q(f"SELECT cmd_id, cmd, runner, status, requested_ts, done_ts, result FROM {CORE}.GD_CONSOLE_COMMANDS "
+                 "ORDER BY cmd_id DESC LIMIT 12")
+        try:
+            pipe = q(f"SELECT option_id, action_status, policy_status, option_status, effective_month, realized_mlr_impact_pts, "
+                     f"decided_by, enabled_by_agent FROM {CORE}.GD_V_OPS_PIPELINE")
+        except Exception:
+            pipe = []
+        mon = q(f"SELECT option_id, service_month, ramp_month, expected_ramp_pct, realized_ramp_pct, expected_usd, realized_usd, "
+                f"status FROM {CORE}.GD_V_REALIZATION_MONITOR ORDER BY service_month")
+        opts = q(f"SELECT option_id, name, mlr_impact_pts, landing_mlr_forward, annual_savings_usd, below_floor_flag, status "
+                 f"FROM {CORE}.GD_OPTIONS ORDER BY option_id")
+        mlr_hist = q(f"SELECT month, ROUND(mlr_pct,2) mlr FROM {CORE}.GD_V_MLR_ROLLING WHERE month >= '2026-10-01' "
+                     f"AND month <= (SELECT data_month FROM {CORE}.GD_V_SIM_CONTEXT) ORDER BY month")
+    except Exception:
+        log.exception("state")
+        raise HTTPException(503, "Snowflake is not reachable from the console right now.")
+    hb = fv(f, "agent_heartbeat")
+    age = time.time() - float(hb) if hb else None
+    return JSONResponse(json.loads(json.dumps({
+        "scorecard": sc, "sim": ctx[0] if ctx else {}, "events": ev, "facts": f, "commands": cmds,
+        "pipeline": pipe, "monitor": mon, "options": opts, "mlr_history": mlr_hist,
+        "agent": {"alive": age is not None and age < STALE_AGENT_S, "age_s": None if age is None else int(age)},
+        "viewer": "signed-in" if request.headers.get(CALLER_TOKEN_HEADER) else "local",
+        **compute(sc, ev, f, pipe, cmds),
+    }, default=str)))
+
+
+def _run_app_cmd(cmd_id: int, sql: str):
+    q(f"UPDATE {CORE}.GD_CONSOLE_COMMANDS SET status='RUNNING', started_ts=CURRENT_TIMESTAMP()::TIMESTAMP_NTZ WHERE cmd_id=%s", (cmd_id,))
+    try:  # its own connection, so a 30 s close does not hold up the status polling
+        with owner_connection() as c, c.cursor() as cur:
+            cur.execute(f"USE WAREHOUSE {WH}")
+            cur.execute(sql)
+            row = cur.fetchone()
+        res, ok = (str(row[0]) if row else "ok"), True
+    except Exception as e:  # noqa: BLE001 - recorded on the command row, shown in the console log
+        log.exception("command %s", cmd_id)
+        res, ok = f"error {getattr(e, 'errno', '')}", False
+    q(f"UPDATE {CORE}.GD_CONSOLE_COMMANDS SET status=%s, done_ts=CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, result=%s WHERE cmd_id=%s",
+      ("DONE" if ok else "FAILED", res[:4000], cmd_id))
+
+
+@app.post("/api/cmd")
+async def command(request: Request):
+    body = await request.json()
+    cmd, override = body.get("cmd"), bool(body.get("override"))
+    if cmd not in COMMANDS:
+        raise HTTPException(400, "unknown command")
+    st = state(request)
+    gates = json.loads(st.body)["gates"]
+    if not gates.get(cmd) and not override:
+        raise HTTPException(409, "This step is not open yet (finish the earlier steps, or use presenter override).")
+    runner, sql = COMMANDS[cmd]
+    who = request.headers.get("sf-context-current-user") or "presenter"
+    args = json.dumps({k: v for k, v in body.items() if k in ("mode", "override")})
+    q(f"INSERT INTO {CORE}.GD_CONSOLE_COMMANDS (cmd, args, runner, status, requested_by) SELECT %s, PARSE_JSON(%s), %s, 'PENDING', %s",
+      (cmd, args, runner, who))
+    cmd_id = q(f"SELECT MAX(cmd_id) id FROM {CORE}.GD_CONSOLE_COMMANDS WHERE cmd=%s", (cmd,))[0]["ID"]
+    if runner == "APP":
+        threading.Thread(target=_run_app_cmd, args=(cmd_id, sql), daemon=True).start()
+    return {"ok": True, "cmd_id": cmd_id, "runner": runner}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/notes")
+def notes():
+    return FileResponse(STATIC / "notes.html", headers={"Cache-Control": "no-store"})
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

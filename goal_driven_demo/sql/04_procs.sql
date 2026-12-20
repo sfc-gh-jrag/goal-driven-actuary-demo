@@ -134,6 +134,7 @@ DECLARE
   n_batch INTEGER DEFAULT 0;
   orig STRING;
   mlr_b FLOAT; mlr_a FLOAT; op_b FLOAT; op_a FLOAT; sla_b FLOAT; sla_a FLOAT;
+  usd FLOAT;
 BEGIN
   SELECT COUNT(*) INTO :n_batch FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id = :BATCH_ID;
   SELECT MAX(IFF(ord=1,value,NULL)), MAX(IFF(ord=2,value,NULL)), MAX(IFF(ord=3,value,NULL)) INTO :mlr_b, :op_b, :sla_b
@@ -142,7 +143,7 @@ BEGIN
     SELECT d.*, MIN(o.batch_id) original_batch FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS d
     JOIN GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS o ON o.claim_id = d.claim_id AND o.line_no = d.line_no AND o.batch_id <> d.batch_id AND o.load_ts <= d.load_ts
     WHERE d.batch_id = :BATCH_ID GROUP BY ALL;
-  SELECT COUNT(*), MIN(original_batch) INTO :n, :orig FROM GD_TMP_REMEDIATE;
+  SELECT COUNT(*), MIN(original_batch), SUM(paid_amt) INTO :n, :orig, :usd FROM GD_TMP_REMEDIATE;
   IF (:n = 0) THEN
     RETURN OBJECT_CONSTRUCT('batch_id', :BATCH_ID, 'status', 'NOTHING_TO_REMEDIATE', 'batch_rows_loaded', :n_batch, 'removed', 0);
   END IF;
@@ -163,6 +164,7 @@ BEGIN
   INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'REMEDIATE_BATCH',
     :BATCH_ID || ': ' || :n || ' duplicate lines quarantined, close rerun';
   RETURN OBJECT_CONSTRUCT('batch_id', :BATCH_ID, 'status', 'REMEDIATED', 'original_batch', :orig, 'removed', :n,
+    'paid_removed_usd', ROUND(:usd,0)::NUMBER(14,0),
     'mlr_before', ROUND(:mlr_b,2)::NUMBER(8,2), 'mlr_after', ROUND(:mlr_a,2)::NUMBER(8,2), 'op_pmpm_before', ROUND(:op_b,2)::NUMBER(8,2), 'op_pmpm_after', ROUND(:op_a,2)::NUMBER(8,2),
     'sla_before', ROUND(:sla_b,2)::NUMBER(8,2), 'sla_after', ROUND(:sla_a,2)::NUMBER(8,2));
 END;
@@ -328,6 +330,88 @@ BEGIN
   END IF;
   INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
   RETURN 'Clock ' || :old_d || ' -> ' || :new_d || ', data month ' || :new_dm || IFF(:new_dm > :old_dm, ', IBNR revision ' || ROUND(:rev), '');
+END;
+$$;
+
+-- v2 Part 1 (presenter console "Claims vendor resends September file"): the 837 vendor resends file 0917 as batch
+-- B-DUP-0917. It lands in INTAKE.CLAIMS_INBOX and goes through whatever LOAD_INBOX_BATCH is deployed in PROD:
+-- the demo-baseline code loads all 1,842 lines again (MLR 86.83 -> 88.43, breach); after the Fix-it PR is merged
+-- and released, every line is rejected at intake. Records the late arrival, reruns IBNR and refreshes the scorecard.
+CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_SIM_FEED_RESEND()
+RETURNS VARIANT LANGUAGE SQL EXECUTE AS OWNER AS
+$$
+DECLARE
+  d DATE;
+  res STRING;
+  n_loaded INTEGER;
+  n_rej INTEGER;
+BEGIN
+  SELECT current_sim_date INTO :d FROM GOAL_DRIVEN_DEMO.CORE.GD_V_SIM_CONTEXT;
+  DELETE FROM GOAL_DRIVEN_DEMO.INTAKE.CLAIMS_INBOX WHERE batch_id = 'B-DUP-0917';
+  INSERT INTO GOAL_DRIVEN_DEMO.INTAKE.CLAIMS_INBOX
+    SELECT claim_id, line_no, member_id, service_month, paid_month, category, subcategory, provider_system,
+           allowed_amt, paid_amt, batch_id, load_ts
+    FROM GOAL_DRIVEN_DEMO.CORE.GD_SEED_CLAIMS_INCIDENT WHERE kind = 'DUP';
+  CALL GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH('B-DUP-0917') INTO :res;
+  SELECT COUNT(*) INTO :n_loaded FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id = 'B-DUP-0917';
+  SELECT COUNT(*) INTO :n_rej FROM GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE WHERE batch_id = 'B-DUP-0917' AND reason LIKE 'Rejected at intake%';
+  DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_FEED_ARRIVALS a USING GOAL_DRIVEN_DEMO.CORE.GD_SEED_FEED_ARRIVALS_INCIDENT i
+    WHERE a.feed_name = i.feed_name AND a.business_date = i.business_date;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_FEED_ARRIVALS SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_SEED_FEED_ARRIVALS_INCIDENT WHERE business_date <= :d;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'FEED_RESEND',
+    'HOSPITAL_837_LAKESIDE resent file 0917 as B-DUP-0917 via intake: ' || :res || '; in claims ' || :n_loaded || ', rejected ' || :n_rej;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_AUDIT_LOG SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, CURRENT_USER(), 'FEED_RESEND', :res;
+  CALL GOAL_DRIVEN_DEMO.CORE.GD_IBNR_RUN();
+  INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
+  RETURN OBJECT_CONSTRUCT('result', :res, 'loaded_in_claims', :n_loaded, 'rejected_at_intake', :n_rej,
+    'mlr', (SELECT value FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT WHERE ord = 1));
+END;
+$$;
+
+-- v2 Part 2 (console "Run February close"): the January data closes in early February and carries the genuine
+-- Lakeside OP infusion unit-cost trend (Dec-2026 service onward), independent of the duplicate batch. Same spike
+-- population as GD_SIM_INJECT('pmpm_spike'), then one close (ADVANCE_DAYS 30), so the scorecard refreshes once.
+CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_SIM_FEB_CLOSE()
+RETURNS STRING LANGUAGE SQL EXECUTE AS OWNER AS
+$$
+DECLARE
+  dm DATE;
+  res STRING;
+BEGIN
+  SELECT data_month INTO :dm FROM GOAL_DRIVEN_DEMO.CORE.GD_V_SIM_CONTEXT;
+  IF (:dm <> '2026-12-01') THEN
+    RETURN 'Skipped: February close runs from the Day-0 clock (data month 2026-12), now ' || :dm;
+  END IF;
+  DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE claim_id LIKE 'CSPK%';
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS
+    SELECT claim_id, line_no, member_id, service_month, paid_month, category, subcategory, provider_system,
+           allowed_amt, paid_amt, batch_id, load_ts, paid_amt
+    FROM GOAL_DRIVEN_DEMO.CORE.GD_SEED_CLAIMS_INCIDENT WHERE kind = 'SPIKE' AND paid_month <= :dm;
+  DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS WHERE event_type = 'INJECT_PMPM_SPIKE';
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'INJECT_PMPM_SPIKE',
+    'February close: Lakeside Health OP infusion unit-cost trend from 2026-12 service';
+  CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_ADVANCE_DAYS(30) INTO :res;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'FEB_CLOSE', :res;
+  RETURN 'February close: ' || :res;
+END;
+$$;
+
+-- v2 epilogue (console "Fast-forward 3 closes", labelled Simulated): N more month-end closes in one call.
+CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_SIM_FAST_FORWARD(N INT)
+RETURNS STRING LANGUAGE SQL EXECUTE AS OWNER AS
+$$
+DECLARE
+  res STRING;
+  out STRING DEFAULT '';
+BEGIN
+  FOR i IN 1 TO N DO
+    CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_ADVANCE_DAYS(30) INTO :res;
+    out := out || :res || '; ';
+  END FOR;
+  INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'FAST_FORWARD',
+    'Simulated: ' || :N || ' closes';
+  INSERT OVERWRITE INTO GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
+  RETURN 'Simulated ' || :N || ' closes: ' || :out;
 END;
 $$;
 

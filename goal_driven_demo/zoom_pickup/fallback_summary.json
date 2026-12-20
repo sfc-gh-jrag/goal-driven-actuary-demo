@@ -1,14 +1,40 @@
 {
-  "source": "interim-from-script",
-  "note": "Interim copy built from the seed script (Drive 1NtSD2oMyA5ll_347AdeBvVqE3Z8Q6HMovLhrOGxKVcw). Replace with the real AI Companion summary after the first recording; set source to zoom-ai-companion and fill meeting_id/uuid.",
-  "meeting_topic": "Q1 MA Pricing Review",
-  "meeting_id": null,
-  "meeting_uuid": null,
-  "captured_at": null,
-  "summary": "MA MLR is tracking about 89% rolling against a 2027 bid assumption of 86-87%. Outpatient is the driver: December about $506 PMPM vs $303 priced. Lakeside Health's infusion contract (percent of billed charges, 9.5% escalator) is the outlier. The CDAO asked for the Lakeside feed to be checked first after a duplicate load in early January. The Chief Actuary wants priced options by Friday with MLR impact in points and dollars, nothing below the 85% CMS floor. The CDAO ruled out full-book reruns to protect the 15%-under-budget spend goal. Dropping Lakeside is to be priced but is off the table if it breaks the floor.",
-  "next_steps": [
-    "Validate the Lakeside feed and quarantine duplicates (CDAO team).",
-    "Priced options for MA outpatient trend, with MLR points and $, nothing below 85% (Actuarial team).",
-    "Targeted rerun only; no full-book reruns (CDAO)."
-  ]
+ "source": "meeting-notes",
+ "meeting_topic": "Q1 MA Pricing Review",
+ "attendees": [
+  "Chief Actuary",
+  "Actuarial team"
+ ],
+ "lines": [
+  {
+   "n": 1,
+   "speaker": "Chief Actuary",
+   "line": "Quick one before the Q1 close. MA MLR is running about eighty-six and a half percent rolling, inside the eighty-six to eighty-seven our 2027 bid assumes. I want it held in that band through the bid.",
+   "traced_to": "G1: MA MLR 86-87%"
+  },
+  {
+   "n": 2,
+   "speaker": "Chief Actuary",
+   "line": "And never below eighty-five. That's the CMS floor; I don't want to explain a rebate to CMS.",
+   "traced_to": "G1 guardrail: 85% CMS floor"
+  },
+  {
+   "n": 3,
+   "speaker": "Chief Actuary",
+   "line": "If it moves, every option comes to me priced in MLR points and dollars.",
+   "traced_to": "G1 guardrail: options priced in MLR pts and $"
+  },
+  {
+   "n": 4,
+   "speaker": "Chief Actuary",
+   "line": "And nothing moves without our approval. Have the Chief of Staff watch MLR and check with us in Slack.",
+   "traced_to": "G1 guardrail: human approval in Slack"
+  }
+ ],
+ "summary": "MA MLR is in band (about 86.5% rolling vs the 86-87% the 2027 bid assumes). One goal (G1): hold MA MLR in the 86-87% band through the bid, never below the 85% CMS floor. Every option is priced in MLR points and dollars, and nothing moves without approval.",
+ "next_steps": [
+  "Chief of Staff watches MA MLR against the 86-87% band and the 85% floor and checks in Slack.",
+  "Any option is priced in MLR points and dollars before it reaches the Chief Actuary.",
+  "Nothing moves without approval in #demo-gd-approvals."
+ ]
 }

@@ -52,9 +52,10 @@ FROM b CROSS JOIN c;
 -- Materialized scorecard: refreshed by INSERT OVERWRITE at the end of every GD_SIM_* proc and GD_QUARANTINE_BATCH
 CREATE OR REPLACE TABLE GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT AS SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
 
--- Single-row change detector for a goal precheck: snapshot statuses in metric order + latest sim event id
+-- Single-row change detector for a goal precheck: G1 = MLR status only (ord 1) + latest sim event id.
+-- MLR-only demo (Jeevan 2026-12-18): rows 2-5 (OP PMPM, SLA, PHI, spend) stay in the scorecard but can never wake the bot.
 CREATE OR REPLACE VIEW GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT AS
-SELECT (SELECT LISTAGG(status, '|') WITHIN GROUP (ORDER BY ord) FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT)
+SELECT (SELECT LISTAGG(status, '|') WITHIN GROUP (ORDER BY ord) FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT WHERE ord = 1)
        || '#' || COALESCE((SELECT MAX(event_id) FROM GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS)::STRING, '0') fingerprint;
 
 -- Bid workbook: rolling 3m PMPM build-up on the same basis as the scorecard (ACTUAL = rolling MLR)

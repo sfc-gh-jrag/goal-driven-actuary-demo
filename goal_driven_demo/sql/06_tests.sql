@@ -1,4 +1,5 @@
 -- Goal-Driven Actuary :: Phase 0 :: 06 test script (re-runnable). Expected values in ../RUNBOOK.md
+-- v2 note (2026-12-18): expected values below are v1.3 (pre-retune). The v2 two-part test is 10_tests_v2.sql.
 USE ROLE ACCOUNTADMIN; USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN_DEMO.CORE;
 -- (a) baseline
 CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_RESET();

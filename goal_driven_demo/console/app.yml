@@ -1,0 +1,25 @@
+version: 2
+
+name: GD_PRESENTER_CONSOLE
+database: GOAL_DRIVEN_DEMO
+schema: CORE
+query_warehouse: GOAL_DRIVEN_DEMO_WH
+label: GD Presenter Console
+description: Goal-driven actuary demo v2 - presenter console for the two-part story (DQ fix, then UM policy). Synthetic data.
+runtime: python
+
+compute_resource: SERVERLESS
+
+ignore:
+  - .venv
+  - __pycache__
+  - .env*
+  - output
+  - tests
+
+install:
+  commands:
+    - [uv, venv, .venv]
+    - [uv, pip, install, --python, .venv, -r, requirements.txt]
+run:
+  command: ['.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port "${PORT:-8080}"']

@@ -1,54 +1,53 @@
-# Goal-Driven Actuary Demo: E2E Walkthrough Talk Track (~11.5 min)
+# Goal-Driven Actuary Demo v2: Talk Track (two-part story, ~12 min)
 
 Illustrative synthetic data on a $5B Medicare Advantage book. Voice: Kokoro af_heart.
-Say: "Cortex" = KOR-tex; MLR = M-L-R; PMPM = P-M-P-M; IBNR = I-B-N-R; CMS = C-M-S; CDAO = C-D-A-O.
+Say: "Cortex" = KOR-tex; MLR = M-L-R; PMPM = P-M-P-M; IBNR = I-B-N-R; CMS = C-M-S; CDAO = C-D-A-O; UM = U-M.
+Drive it all from the **GD Presenter Console** (share only the console; pop out the notes with **Notes ↗** or **P**).
+Each section matches one console narrative card. Times are approximate.
 
-## 0. Where work starts (0:00-0:45) | Zoom recording "Q1 MA Pricing Review", AI Companion summary, [Kickoff] post, two [Goal proposal] posts in #demo-gd-approvals, the empty Goals page, the "approve" replies, then the Goals page with both goals live
-"It starts where work starts: a pricing review on Zoom. AI Companion captures the decisions, and the Chief of Staff turns them into proposed goals."
-"Three next steps come out of the meeting: check the Lakeside feed, bring priced options that never go below the eighty-five percent floor, and rerun only the slice you need. Each one lands with the bot that owns it."
-"But a bot doesn't get to decide what it's working toward. Each goal arrives as a proposal: the target, the guardrails, the owner, how often to check, and which bots do the work. Right now, nothing is watching."
-"The owner reads it and replies. One word: approve. Or adjust it, and the change goes into the goal. Only then does the goal go live, with who approved it, when, and which meeting it came from."
+## 0. Goal-setting meeting (0:00-1:30) | Console button 1 · clip or Zoom pickup
+"Every quarter the C-D-A-O and the Chief Actuary agree their targets in one review. Watch what the agent takes from it."
+"Hold M-L-R in the eighty-six to eighty-seven percent band through the 2027 bid, never below the eighty-five percent C-M-S floor. Keep Tier-1 data on time and masked, and spend fifteen percent under budget. And one warning from the C-D-A-O: vendors have resent files before, so check the data before anyone reprices."
 
-## 1. Open (0:45-1:15) | SnowBots home, Goals page
-"Every health plan runs on a handful of numbers. For Medicare Advantage, the big one is the medical loss ratio. On a five billion dollar book, one point of M-L-R is worth about fifty million dollars. So what if that number had a team watching it, all day, every day?"
-"Here's one goal, in plain English: keep MA M-L-R in the eighty-six to eighty-seven percent band, and never below the eighty-five percent C-M-S floor. Alongside it sits the C-D-A-O's goal: trusted, AI-ready data, on budget."
+## 1. The agent proposes the goals (1:30-2:15) | [Kickoff] + two [Goal proposal] posts in #demo-gd-approvals
+"The Chief of Staff read the summary and turned each next step into a proposed goal: target, guardrails, owner, cadence and the bots that do the work. It doesn't decide what it works toward. Nothing is being watched yet."
 
-## 2. The team (1:15-2:00) | Bots sidebar, each bot's skill
-"The Chief of Staff bot owns both goals. It doesn't do the work; it routes it. Five specialists do the work: data trust and lineage, trend analysis, FinOps, reserving, and a fix-it engineer. Each one has a skill: a repeatable, governed procedure, not a prompt."
-"Everything they read and change lives in Snowflake, and every change is audited."
+## 2. Leaders approve (2:15-3:00) | Reply "approve" in each thread · console goal tiles green
+"One reply in Slack and the goals are live, with who approved them, when, and from which meeting. All five metrics are on track: M-L-R eighty-six point eight."
 
-## 3. The event (2:00-3:00) | Scorecard card, goal update
-"Now something happens. A Lakeside Health infusion spike lands, plus a duplicate batch from the same feed. The scorecard flips: M-L-R above eighty-nine percent, outpatient P-M-P-M over five hundred dollars against three oh three priced, and the Tier-1 data S-L-A at risk."
-"The goal had been quiet. It only wakes when this scorecard changes, and that read takes under a second."
+## Part 1: a data problem
 
-## 4. The data fix, in Jira (3:00-4:15) | CoS plan post, Jira COCD incident, [Decision] in #demo-gd-approvals, Slack reply "approve", ticket moving to Done
-"The Chief of Staff's first question isn't about money. It's simpler: is this bad data, or bad code?"
-"Before anyone does any math, the data bot checks the feed. Eighteen hundred and forty-two claim lines arrived twice, a copy of a clean Lakeside batch. It opens a Jira incident with the evidence: the duplicate count, sample keys, the original batch, and the impact. Those copies alone add almost a quarter point of M-L-R."
-"Nothing gets deleted on a bot's say-so. The Chief of Staff asks the claims data steward, in Slack. One word: approve."
-"Now one governed procedure quarantines only the copies, never the original, reruns the close, and writes the before and after onto the ticket. M-L-R goes from eighty-nine point two three to eighty-nine flat, and the incident closes. No code changed. That's operational maintenance, done the way an auditor would want it."
+## 3. The vendor resends September's file (3:00-4:00) | Console button 2 · MLR tile turns red, band chart jumps
+"A claims vendor resends September's file. It lands through intake, and intake has no duplicate guard, so eighteen hundred and forty-two lines load twice. M-L-R jumps from eighty-six point eight to eighty-eight point four. Out of band, from a data problem alone. Nothing about medical cost changed."
 
-## 5. The code fix, as a pull request (4:15-5:45) | GitHub PR from the Fix-it bot, CI plan comment, Approve, Merge, "Intake DCM: deploy to PROD" run, snow dcm test PASS, replay rejected
-"But clean data today doesn't help next month. So the fix-it engineer asks why ingest let a duplicate in at all, and opens a pull request. It adds a duplicate guard to the intake procedure and a test, and it links back to the Jira ticket."
-"CI posts the plan right on the pull request: one procedure changed, nothing dropped. That's the whole blast radius, in plain sight before anyone says yes."
-"Then the humans take over. A code owner reviews and approves, and merges. A release owner starts the production deploy, and the pipeline checks both approvals before it touches anything."
-"It plans, deploys with drops blocked, and runs the data-quality test. Pass."
-"And the proof: we replay that same duplicate file into production intake. Eighteen hundred and forty-two lines, every one rejected. Jira fixes the data today; the PR makes sure it can't happen again."
+## 4. Data Quality opens Jira (4:00-4:45) | CoS plan post · Jira COCD incident under epic COCD-8
+"The agents don't reprice anything. The question comes first: is this bad data or real cost? Data Quality traces the jump to a duplicate batch and opens a Jira incident with the evidence."
 
-## 6. Act 1: from alarm to decision (5:45-7:45) | Workflow run, step by step
-"Now the math, on data we trust. Step two: the trend analyst finds the driver. It's Lakeside's infusion line, paid at a percent of charges with a nine and a half percent escalator. It drafts four priced options."
-"And here's the guardrail. Option four, dropping Lakeside from the network, saves the most money. But it lands at eighty-four point seven percent, below the C-M-S floor. So the bot refuses it, in writing, and says why."
-"Step three: FinOps spots a goal collision. Rerunning everything would blow the C-D-A-O's budget, so it scopes a targeted slice for about a hundred dollars of compute instead."
-"Step four: reserving turns it into dollars. Option one lands at eighty-six and a half percent, worth about a hundred and fifty million a year, and it drafts the memo for the actuary to sign."
-"Then the bots stop. A human decides."
+## 5. Approved remediation (4:45-5:30) | [Decision] in #demo-gd-approvals · "approve" · MLR tile green
+"Nothing gets deleted on a bot's say-so. The Claims Data Steward approves in Slack, and only then does one governed procedure quarantine the copies, never the original, and rerun the close. M-L-R is back at eighty-six point eight. No pricing action needed."
 
-## 7. Approval and action (7:45-8:45) | Approval card, Fix-it output, Jira
-"The Chief Actuary and the C-D-A-O approve option one. Only then does the fix-it engineer apply it, open a Jira ticket under the demo epic, and post the before-and-after scorecard. The outpatient trend is back under pricing, and the CFO office gets the brief by email."
+## 6. The PR makes sure it can't happen again (5:30-6:30) | GitHub PR · console "Approve + merge PR" · gated PROD deploy
+"Jira fixed the data today; the PR makes sure it can't happen again. The Fix-it bot opened a pull request with a duplicate guard, linked to the ticket. The code owner approves and merges, and the gated release ships it to production. Part one goal met: back in band, and the guard is live."
 
-## 8. Act 2: the goal keeps watching (8:45-9:45) | Act 2 run
-"But the goal isn't done. M-L-R is a rolling three-month number, and December is still in the window. So the goal keeps checking, re-reserving each month, until M-L-R is back in band. Goals don't fire and forget."
+## Part 2: a business problem
 
-## 9. Act 3: learning a guardrail (9:45-10:45) | Act 3 run, thresholds note
-"Finally, a leader pushes for the cheapest option again. The bot refuses again, and asks the Chief Actuary to set an internal warning at eighty-five and a half percent. Once that's approved, the Chief of Staff writes it into its pinned thresholds, so the old rule stays visible. Next time, it flags trouble before it gets close."
+## 7. February close (6:30-7:30) | Console button 3 · MLR and OP red, SLA and PHI green
+"February close. This time the data is clean: every quality check passes. And M-L-R still breaches, eighty-eight point seven. This is real: Lakeside's outpatient infusion costs are running twenty-seven percent over priced. Same scorecard, different cause, so different specialists: Trend Analyst and Reserving."
 
-## 10. Close (10:45-11:30) | Drive folder, Confluence page
-"So one goal in plain language set a team to work across Snowflake, Slack, Jira, GitHub, Drive and Confluence. It stayed inside the guardrails, and humans signed every decision. That's goal-driven enterprise AI, on data you already trust."
+## 8. Priced options; the Chief Actuary approves (7:30-8:45) | Options [Decision] · "approve OPT-1" · console Options tab
+"The bots price four options in M-L-R points and dollars. Site-of-care steering for infusion lands at eighty-six point five, about a hundred and twenty million a year on the book. Dropping Lakeside from the network would go under the eighty-five percent floor, so it's blocked, no matter who asks. The Chief Actuary approves option one."
+
+## 9. The UM Director accepts (8:45-9:30) | Plan Operations work queue · Accept
+"The agent files it in Plan Operations, where U-M work really happens. It can't switch anything on by itself. The U-M Director reviews it and accepts: a human decision in the system of record."
+
+## 10. Policy active, in Snowflake (9:30-10:15) | Console Options tab · GD_V_OPS_PIPELINE row ACTIVE
+"Only after that acceptance does the agent activate the policy, through M-C-P. The Postgres mirror brings it into Snowflake in about a minute, and the pipeline view shows it active."
+
+## 11. Monitoring (10:15-11:00) | Monitoring post in #demo-gd-actuary-office · console Monitoring tab · END OF LIVE DEMO
+"Part two is met when the policy is live and watched, not when M-L-R is back. From here the bots check realized savings at every close against the ramp we expect: forty percent in month one, seventy-five in month two, ninety from month three. If we fall behind, the Chief Actuary hears about it first."
+
+## 12. Epilogue: Simulated, 3 months later (optional, 11:00-11:30) | Console button 4 (labelled simulated)
+"This part is simulated: three closes fast-forwarded. Savings follow the ramp, and M-L-R is back at eighty-seven."
+
+## 13. Close (11:30-12:00) | CoS "Draft for next month's review" post
+"And the loop closes where it started. The Chief of Staff has drafted the update for next month's review: what moved, why, what the leaders approved, and what is still being watched."

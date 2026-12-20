@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GD Presenter Console</title>
+<link rel="icon" href="/static/snowflake.png">
+<link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+<header class="top">
+  <img class="brand" src="/static/snowflake.png" alt="">
+  <div class="ttl"><b>Goal-Driven Healthcare</b><span>Presenter console · illustrative demo, synthetic data</span></div>
+  <div class="chips">
+    <span class="chip" id="simdate">Sim date …</span>
+    <span class="chip" id="agent" title="Laptop agent (demo_ops.py console-agent)">Agent …</span>
+  </div>
+  <label class="ovr" title="Run a step out of order"><input type="checkbox" id="override"> Override gates</label>
+  <button class="ghost" id="popout" title="Pop out presenter notes (P)">Notes ↗</button>
+  <button class="ghost" id="theme" title="Dark / light">☾ Dark</button>
+</header>
+
+<main class="grid">
+  <section class="col controls">
+    <h3>Run the story</h3>
+    <div class="btns">
+      <button class="act" data-cmd="play_meeting"><i>1</i><span><b>Hand to Chief of Staff</b><small>Meeting notes → one MLR goal proposal</small></span></button>
+      <button class="act" data-cmd="feed_resend"><i>2</i><span><b>Claims vendor resends September file</b><small>Anomaly 1 · duplicate claims load moves MLR</small></span></button>
+      <button class="act sub" data-cmd="merge_pr"><i>2b</i><span><b>Approve + merge PR</b><small>Human PR approval · CI/CD deploy to PROD</small></span></button>
+      <button class="act" data-cmd="feb_close"><i>3</i><span><b>Run February close</b><small>Anomaly 2 · provider claims spike moves MLR</small></span></button>
+      <button class="act sim" data-cmd="fast_forward"><i>4</i><span><b>Fast-forward 3 closes</b><small>Simulated · epilogue</small></span></button>
+      <button class="act danger" data-cmd="reset"><i>↺</i><span><b>Reset to Day 0</b><small>Snowflake, Plan Ops + mirror, Slack, Jira, PR</small></span></button>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+    <h3>Command log</h3>
+    <ol class="log" id="cmdlog"></ol>
+  </section>
+
+  <section class="col center">
+    <div class="up" id="up" hidden><span class="up-k" id="upk"></span><b id="upwho"></b><span id="upwhat"></span><a id="upurl" target="_blank" rel="noopener" hidden>Open ↗</a></div>
+    <nav class="tabs" role="tablist">
+      <button data-tab="meeting" class="on">Meeting notes</button>
+      <button data-tab="goals">Goals</button>
+      <button data-tab="options">Options &amp; policy</button>
+      <button data-tab="monitor">Monitoring</button>
+      <button data-tab="activity">Activity</button>
+    </nav>
+    <!-- Panes stay mounted; switching only hides them, so scroll, filters and in-flight state survive. -->
+    <div class="pane" data-pane="meeting">
+      <div class="mn">
+        <div class="mn-h"><div><span class="lbl">Meeting notes</span><b id="mntitle"></b><small id="mnatt"></small></div>
+          <button class="cta" id="handoff" data-cmd="play_meeting">Hand to Chief of Staff</button></div>
+        <ol class="mn-l" id="mnlines"></ol>
+        <div class="mn-s"><span class="lbl">Summary</span><p id="mnsum"></p></div>
+        <div class="mn-w" id="mnwait" hidden></div>
+      </div>
+    </div>
+    <div class="pane" data-pane="goals" hidden>
+      <div class="goals" id="goals"></div>
+      <div class="chart"><div class="ch-h"><b>MLR rolling 3m</b><span>band 86-87% · floor 85% · warning 85.5%</span></div><svg id="mlrchart" viewBox="0 0 600 170"></svg></div>
+    </div>
+    <div class="pane" data-pane="options" hidden>
+      <table class="tbl" id="opttbl"><thead><tr><th>Option</th><th>MLR pts</th><th>Lands</th><th>$ / yr ($5B book)</th><th>Floor</th><th>Status</th></tr></thead><tbody></tbody></table>
+      <h4>Plan Operations pipeline (GD_V_OPS_PIPELINE, via the Postgres mirror)</h4>
+      <table class="tbl" id="pipetbl"><thead><tr><th>Option</th><th>Action</th><th>Decided by</th><th>Policy</th><th>Enabled by</th><th>Sim option</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="pane" data-pane="monitor" hidden>
+      <div class="mon-h"><b>Realized savings vs expected ramp (40 / 75 / 90%)</b><span>GD_V_REALIZATION_MONITOR</span></div>
+      <table class="tbl" id="montbl"><thead><tr><th>Service month</th><th>Ramp month</th><th>Expected</th><th>Realized</th><th>Expected $</th><th>Realized $</th><th>Status</th></tr></thead><tbody></tbody></table>
+      <p class="muted" id="monempty">Monitoring starts once the policy is active and a close has run after its effective date.</p>
+    </div>
+    <div class="pane" data-pane="activity" hidden>
+      <input id="evfilter" class="filter" placeholder="Filter events (e.g. RESEND, REMEDIATE, ADVANCE)">
+      <ol class="events" id="events"></ol>
+    </div>
+  </section>
+
+  <section class="col tracker">
+    <h3>Step tracker</h3>
+    <div id="parts"></div>
+    <h3>Links</h3>
+    <ul class="links" id="links"></ul>
+  </section>
+
+  <section class="narr" id="narr">
+    <div class="n-l"><span class="n-part" id="npart"></span><b id="ntitle"></b><span class="n-time" id="ntime"></span></div>
+    <p class="n-say" id="nsay"></p>
+    <p class="n-show" id="nshow"></p>
+    <div class="n-nav"><button class="ghost" id="nprev" title="Previous (←)">‹</button><span id="npos"></span><button class="ghost" id="nnext" title="Next (→)">›</button><button class="ghost" id="nfollow" title="Follow the live step">Live</button></div>
+  </section>
+</main>
+
+<script src="/static/meeting.js"></script>
+<script src="/static/story.js"></script>
+<script src="/static/console.js"></script>
+</body>
+</html>

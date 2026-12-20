@@ -383,6 +383,7 @@ DECLARE
   n_batch INTEGER DEFAULT 0;
   orig STRING;
   mlr_b FLOAT; mlr_a FLOAT; op_b FLOAT; op_a FLOAT; sla_b FLOAT; sla_a FLOAT;
+  usd FLOAT;
 BEGIN
   SELECT COUNT(*) INTO :n_batch FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS WHERE batch_id = :BATCH_ID;
   SELECT MAX(IFF(ord=1,value,NULL)), MAX(IFF(ord=2,value,NULL)), MAX(IFF(ord=3,value,NULL)) INTO :mlr_b, :op_b, :sla_b
@@ -391,7 +392,7 @@ BEGIN
     SELECT d.*, MIN(o.batch_id) original_batch FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS d
     JOIN GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS o ON o.claim_id = d.claim_id AND o.line_no = d.line_no AND o.batch_id <> d.batch_id AND o.load_ts <= d.load_ts
     WHERE d.batch_id = :BATCH_ID GROUP BY ALL;
-  SELECT COUNT(*), MIN(original_batch) INTO :n, :orig FROM GD_TMP_REMEDIATE;
+  SELECT COUNT(*), MIN(original_batch), SUM(paid_amt) INTO :n, :orig, :usd FROM GD_TMP_REMEDIATE;
   IF (:n = 0) THEN
     RETURN OBJECT_CONSTRUCT('batch_id', :BATCH_ID, 'status', 'NOTHING_TO_REMEDIATE', 'batch_rows_loaded', :n_batch, 'removed', 0);
   END IF;
@@ -412,6 +413,7 @@ BEGIN
   INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS (event_ts, event_type, detail) SELECT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, 'REMEDIATE_BATCH',
     :BATCH_ID || ': ' || :n || ' duplicate lines quarantined, close rerun';
   RETURN OBJECT_CONSTRUCT('batch_id', :BATCH_ID, 'status', 'REMEDIATED', 'original_batch', :orig, 'removed', :n,
+    'paid_removed_usd', ROUND(:usd,0)::NUMBER(14,0),
     'mlr_before', ROUND(:mlr_b,2)::NUMBER(8,2), 'mlr_after', ROUND(:mlr_a,2)::NUMBER(8,2), 'op_pmpm_before', ROUND(:op_b,2)::NUMBER(8,2), 'op_pmpm_after', ROUND(:op_a,2)::NUMBER(8,2),
     'sla_before', ROUND(:sla_b,2)::NUMBER(8,2), 'sla_after', ROUND(:sla_a,2)::NUMBER(8,2));
 END;
@@ -659,9 +661,10 @@ FROM b CROSS JOIN c;
 -- Materialized scorecard: refreshed by INSERT OVERWRITE at the end of every GD_SIM_* proc and GD_QUARANTINE_BATCH
 CREATE OR REPLACE TABLE GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT AS SELECT * FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_SCORECARD;
 
--- Single-row change detector for a goal precheck: snapshot statuses in metric order + latest sim event id
+-- Single-row change detector for a goal precheck: G1 = MLR status only (ord 1) + latest sim event id.
+-- MLR-only demo (Jeevan 2026-12-18): rows 2-5 (OP PMPM, SLA, PHI, spend) stay in the scorecard but can never wake the bot.
 CREATE OR REPLACE VIEW GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT AS
-SELECT (SELECT LISTAGG(status, '|') WITHIN GROUP (ORDER BY ord) FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT)
+SELECT (SELECT LISTAGG(status, '|') WITHIN GROUP (ORDER BY ord) FROM GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT WHERE ord = 1)
        || '#' || COALESCE((SELECT MAX(event_id) FROM GOAL_DRIVEN_DEMO.CORE.GD_SIM_EVENTS)::STRING, '0') fingerprint;
 
 -- Bid workbook: rolling 3m PMPM build-up on the same basis as the scorecard (ACTUAL = rolling MLR)
@@ -780,3 +783,45 @@ GRANT SELECT ON VIEW GOAL_DRIVEN_DEMO.CORE.GD_V_BID_WORKBOOK TO ROLE PUBLIC;
 GRANT SELECT ON TABLE GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT TO ROLE PUBLIC;
 GRANT USAGE ON PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_INSTALL(STRING) TO ROLE PUBLIC;
 
+
+-- ===== 09_console =====
+-- Goal-Driven Actuary :: v2 :: 09 presenter console (app GOAL_DRIVEN_DEMO.CORE.GD_PRESENTER_CONSOLE)
+-- The console app writes button presses to GD_CONSOLE_COMMANDS. Snowflake-only steps (feed resend, February close,
+-- fast-forward) run in the app; Slack / Jira / GitHub / SnowBots / reset steps are picked up by the laptop agent
+-- (demo_ops.py console-agent), which also keeps GD_CONSOLE_FACTS current (links, goal state, PR state, heartbeat).
+USE ROLE ACCOUNTADMIN; USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN_DEMO.CORE;
+
+CREATE TABLE IF NOT EXISTS GOAL_DRIVEN_DEMO.CORE.GD_CONSOLE_COMMANDS (
+  cmd_id NUMBER AUTOINCREMENT START 1 INCREMENT 1 ORDER,
+  cmd STRING, args VARIANT, runner STRING,               -- runner: APP (ran in the console) or AGENT (laptop)
+  status STRING DEFAULT 'PENDING',                       -- PENDING / RUNNING / DONE / FAILED
+  requested_by STRING, requested_ts TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ,
+  started_ts TIMESTAMP_NTZ, done_ts TIMESTAMP_NTZ, result STRING);
+
+CREATE TABLE IF NOT EXISTS GOAL_DRIVEN_DEMO.CORE.GD_CONSOLE_FACTS (
+  key STRING, value STRING, url STRING, updated_ts TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()::TIMESTAMP_NTZ);
+
+-- Realized savings vs the expected 40/75/90 ramp (sim.realization_ramp_*), per service month after the effective date.
+-- expected = the option's sized reduction x ramp on the original paid; realized = what the closes actually removed.
+CREATE OR REPLACE VIEW GOAL_DRIVEN_DEMO.CORE.GD_V_REALIZATION_MONITOR AS
+WITH cfg AS (
+  SELECT MAX(IFF(param='realization_ramp_m1',value,NULL)) r1, MAX(IFF(param='realization_ramp_m2',value,NULL)) r2,
+         MAX(IFF(param='realization_ramp_m3plus',value,NULL)) r3
+  FROM GOAL_DRIVEN_DEMO.CORE.GD_GOAL_CONFIG WHERE goal_key='sim'),
+s AS (
+  SELECT o.option_id, c.service_month, DATEDIFF(month, o.effective_month, c.service_month) + 1 ramp_month,
+         SUM(c.orig_paid_amt) orig_paid, SUM(c.orig_paid_amt - c.paid_amt) realized_usd, MAX(o.reduction_pct) red
+  FROM GOAL_DRIVEN_DEMO.CORE.GD_OPTIONS o
+  JOIN GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS c ON c.category = o.slice_category AND c.service_month >= o.effective_month
+    AND (o.slice_subcategory IS NULL OR c.subcategory = o.slice_subcategory) AND (o.slice_provider IS NULL OR c.provider_system = o.slice_provider)
+  WHERE o.status = 'APPLIED' GROUP BY 1, 2, 3)
+SELECT s.option_id, s.service_month, s.ramp_month,
+  CASE s.ramp_month WHEN 1 THEN cfg.r1 WHEN 2 THEN cfg.r2 ELSE cfg.r3 END expected_ramp_pct,
+  ROUND(s.realized_usd / NULLIF(s.orig_paid * s.red, 0), 3) realized_ramp_pct,
+  ROUND(s.orig_paid * s.red * CASE s.ramp_month WHEN 1 THEN cfg.r1 WHEN 2 THEN cfg.r2 ELSE cfg.r3 END) expected_usd,
+  ROUND(s.realized_usd) realized_usd,
+  IFF(s.realized_usd >= 0.9 * s.orig_paid * s.red * CASE s.ramp_month WHEN 1 THEN cfg.r1 WHEN 2 THEN cfg.r2 ELSE cfg.r3 END,
+      'on_plan', 'behind') status
+FROM s CROSS JOIN cfg;
+
+GRANT SELECT ON VIEW GOAL_DRIVEN_DEMO.CORE.GD_V_REALIZATION_MONITOR TO ROLE PUBLIC;
