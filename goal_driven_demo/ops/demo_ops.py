@@ -31,7 +31,9 @@ Scope guards (hard-coded on purpose):
   Drive  only run-created memos in the demo folder; the seed files are never modified
 Secrets are read at call time and never printed.
 """
-import json, os, subprocess, sys, time, tomllib, urllib.parse, urllib.request
+import json
+import re
+import threading, os, subprocess, sys, time, tomllib, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,18 +85,49 @@ APPROVALS_CH = "C0CSRM35MSB"
 # The check routine passes only its TITLE to the woken turn ('Check "<title>" changed' + before/now), so the
 # title carries the instruction. Reset restores it, keeps it enabled and runs it once so its baseline is Day 0.
 HEARTBEAT = "goal-driven-demo-heartbeat-watch-cdao-chief-actu"
-HEARTBEAT_TITLE = ("GD heartbeat. Scorecard breached: run the goal plan (gd-goal-steward) now for the live approved "
+WATCH_SCHEDULE = "* * * * *"  # while a demo goal is live
+HEARTBEAT_TITLE = ("GD heartbeat. Scorecard changed (read it first: out of band is a breach, back in band a recovery): run the goal plan (gd-goal-steward) now for the live approved "
                    "[GD demo] goals (demo_ops.py goals, then goal-check, then plan + delegate). Recovered to on_track: "
                    "verify and close. No live goals: end silently")
 
 
 # ---------- helpers ----------
+def _json_safe(v):
+    """Connector values -> what `snow sql --format json` returned (numbers stay numbers, dates become strings)."""
+    import datetime as _dt, decimal
+    if isinstance(v, decimal.Decimal):
+        return int(v) if v == v.to_integral_value() else float(v)
+    if isinstance(v, (_dt.date, _dt.datetime, _dt.time)):
+        return v.isoformat(sep=" ") if isinstance(v, _dt.datetime) else v.isoformat()
+    return v
+
+
+_SQL_SHARED = None
+_SQL_INIT = threading.Lock()
+
+
 def sq(sql):
-    r = subprocess.run(["snow", "sql", "-c", CONN, "--format", "json", "-q", sql], capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError((r.stderr or r.stdout).strip()[-400:])
-    out = json.loads(r.stdout or "[]")
-    return out[-1] if out and isinstance(out[0], list) else out
+    """One shared connector session per process (a `snow sql` subprocess per statement cost ~3 s each: reset took 4+ min).
+    Multi-statement text returns the last statement's rows, as `snow sql` did. GD_SNOW_CLI=1 restores the old path."""
+    if os.environ.get("GD_SNOW_CLI") == "1":
+        r = subprocess.run(["snow", "sql", "-c", CONN, "--format", "json", "-q", sql], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError((r.stderr or r.stdout).strip()[-400:])
+        out = json.loads(r.stdout or "[]")
+        return out[-1] if out and isinstance(out[0], list) else out
+    import snowflake.connector
+    global _SQL_SHARED
+    with _SQL_INIT:  # one shared session for every thread: a login costs ~7 s, a query on an open session ~0.15 s
+        if _SQL_SHARED is None or _SQL_SHARED.c is None or _SQL_SHARED.c.is_closed():
+            _SQL_SHARED = _Sf(); _SQL_SHARED.q("SELECT 1")
+        sf = _SQL_SHARED
+    try:
+        rows = None
+        for cur in sf.c.execute_string(sql, cursor_class=snowflake.connector.DictCursor):
+            rows = cur.fetchall() if cur.description else []
+        return [{k: _json_safe(v) for k, v in r.items()} for r in (rows or [])]
+    except snowflake.connector.errors.Error as e:
+        raise RuntimeError(str(e)[-400:])
 
 
 def val(sql):
@@ -425,11 +458,18 @@ def heartbeat_day0(execute):
     if hb["title"] != HEARTBEAT_TITLE or not hb.get("enabled"):
         http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"title": HEARTBEAT_TITLE, "enabled": True})
     if fp not in base:  # a run on the Day-0 fingerprint; with no goals the CoS ends silently
-        c, r = http("POST", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}/run", body={})
-        t0 = time.time()
-        while time.time() - t0 < 300 and fp not in ((heartbeat() or {}).get("checkState") or {}).get("summary", ""):
-            time.sleep(5)
+        # The run can queue behind the CoS finishing the last run's wrap-up (2026-12-20: 'baseline not Day 0' after a
+        # single 300 s wait), so ask again every 90 s, for up to 8 min.
+        c, t0, last = None, time.time(), 0
+        while time.time() - t0 < 480 and fp not in ((heartbeat() or {}).get("checkState") or {}).get("summary", ""):
+            if time.time() - last > 90:
+                c, r = http("POST", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}/run", body={}); last = time.time()
+            time.sleep(2)
         print(f"   heartbeat baseline run: HTTP {c}, baseline now {'Day 0' if fp in ((heartbeat() or {}).get('checkState') or {}).get('summary', '') else 'NOT updated'}")
+    # The watch belongs to the goal: off between demos (no idle AI runs), on every minute once the Chief Actuary approves
+    # the goal (console agent, watch_sync), off again when the goal closes. The Day-0 baseline above is what it compares to.
+    c, _ = http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"enabled": False, "schedule": WATCH_SCHEDULE})
+    print(f"   goal watch off until the goal is approved (then every minute): HTTP {c}")
 
 
 def goal_check():
@@ -472,31 +512,58 @@ def reset(execute):
     mode = "EXECUTE" if execute else "DRY RUN (pass --yes to execute)"
     print(f"Goal-Driven Actuary demo reset: {mode}")
     errors = []
+    started = datetime.now(timezone.utc).isoformat()
+    if execute:  # first thing: every fact refresh from now on counts only this run (2026-12-20: #17 leaked into run 11)
+        save_state("last_reset.json", {"at": started, "running": True})
+
+    timings = {}
+
+    progress = {}
+
+    def report(name, st):
+        """Live reset progress for the app's panel (fact reset_progress; the console stage keeps it)."""
+        progress[name] = st
+        if execute:
+            try:
+                sq(f"MERGE INTO {CORE}.GD_CONSOLE_FACTS t USING (SELECT 'reset_progress' k, '{json.dumps(progress)}' v) s "
+                   "ON t.key = s.k WHEN MATCHED THEN UPDATE SET value = s.v, updated_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ "
+                   "WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.k, s.v)")
+            except Exception as e:  # progress is cosmetic: never fail the reset over it
+                print("   progress:", str(e)[:120])
 
     def guard(name, fn):
+        t0 = time.time()
+        report(name, "running")
         try:
             fn()
         except SystemExit as e:
             errors.append(f"{name}: {e}"); print(f"   ERROR {e}")
         except Exception as e:  # keep going: every other item still resets
             errors.append(f"{name}: {e}"); print(f"   ERROR {e}")
+        finally:
+            timings[name] = round(time.time() - t0, 1); print(f"   [{name}: {timings[name]}s]", flush=True)
+            report(name, "error" if any(e.startswith(name + ":") for e in errors) else "done")
+
+    def online():
+        """Fail in seconds, not minutes, when the laptop is offline: every later stage calls Slack, Jira, GitHub or the UM app."""
+        import socket
+        down = []
+        for h in ("slack.com", "api.github.com", "snowflake.atlassian.net", urllib.parse.urlparse(APP).hostname):
+            try:
+                socket.create_connection((h, 443), timeout=5).close()
+            except OSError as e:
+                down.append(f"{h} ({e.__class__.__name__})")
+        if down:
+            raise SystemExit("laptop is offline, cannot reach " + ", ".join(down) + ": check Wi-Fi/VPN, then press Reset again")
 
     def quiesce():
         # A bot still finishing the last run (e.g. 'UM accepted: activate + monitor') would see the fresh Day-0 numbers
-        # and post into the clean channels after the marker (2026-12-20). Wait for in-flight demo tasks first.
-        step("0. Wait for demo bots to finish in-flight work")
-        t0 = time.time()
-        while True:
-            busy = [t for t in run_tasks() if t.get("working") or t.get("status") == "running"]
-            if not busy or not execute:
-                print(f"   {len(busy)} demo task(s) working" + ("" if busy else ", quiet") + f" after {int(time.time() - t0)}s")
-                break
-            if time.time() - t0 > 600:
-                print(f"   still working after 600s, continuing: {[t['title'][:50] for t in busy]}")
-                break
-            time.sleep(15)
+        # and post into the clean channels after the marker (2026-12-20).
+        # 2026-12-21 (Jeevan): don't wait for them, stop them. Cancel every in-flight GD_ bot turn (the UI Stop button,
+        # via ops/cancel_bot_turns.mjs), re-checking for up to 60 s because a cancelled delegation can queue a follow-up.
+        step("0. Stop the demo bots' in-flight work")
         # Restoring Day 0 moves MLR 88.66 -> 86.83; with last run's goal still live the heartbeat reads that as
-        # "recovered" and posts 'Goal met' after the Slack clear (2026-12-20). Pause it and drop the goals first;
+        # "recovered" and posts 'Goal met' after the Slack clear (2026-12-20). Pause it and drop the goals first, before stopping the bots so nothing new starts;
         # step 9 (heartbeat_day0) turns it back on and takes the Day-0 baseline.
         if execute:
             c, _ = http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"enabled": False})
@@ -504,6 +571,24 @@ def reset(execute):
             for g in demo_goals(archived=True):
                 c, _ = http("DELETE", SNOWBOTS + "/goals/" + g["id"])
                 print(f"   deleted goal {g['id']} early: HTTP {c}")
+        t0 = time.time()
+        while True:
+            try:
+                r = subprocess.run(["node", os.path.join(HERE, "cancel_bot_turns.mjs")] + ([] if execute else ["--dry-run"]),
+                                   capture_output=True, text=True, timeout=120)
+                res = json.loads(r.stdout.strip().splitlines()[-1])
+            except Exception as e:
+                print(f"   cancel helper failed: {str(e)[:120]}"); break
+            for x in res["busy"]:
+                print(f"   {'cancelled' if execute else 'would cancel'} {x['bot']}: {x['title']}")
+            for e in res["errors"]:
+                print(f"   cancel error: {e[:120]}")
+            if not res["busy"] or not execute:
+                print(f"   {len(res['busy'])} bot turn(s) busy" + ("" if res["busy"] else ", quiet") + f" after {int(time.time() - t0)}s")
+                break
+            if time.time() - t0 > 60:
+                print(f"   still busy after 60s, continuing"); break
+            time.sleep(5)
 
     def sim():
         step("1. Simulation (GD_SIM_RESET)")
@@ -529,7 +614,7 @@ def reset(execute):
             while mirror_counts() != (0, 0):
                 if time.time() - t0 > 300:
                     raise RuntimeError("mirror not empty after 300s")
-                time.sleep(10)
+                time.sleep(2)
             print(f"   ops reset ok; mirror empty after {int(time.time() - t0)}s")
 
     def slack_clear():
@@ -549,15 +634,15 @@ def reset(execute):
             print(f"   {name}: {len(todo)} messages ({len(own)} by the Slack app, {len(user)} by users)")
             if not execute:
                 continue
-            for m in sorted(own, key=lambda m: m["ts"], reverse=True):
-                r = slack("chat.delete", channel=ch, ts=m["ts"])
-                if not r.get("ok") and r.get("error") != "message_not_found":
-                    print("   app delete", m["ts"], r.get("error"))
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=4) as ex:  # 4 at a time stays inside Slack's chat.delete rate limit
+                for m, r in zip(own, ex.map(lambda m: slack("chat.delete", channel=ch, ts=m["ts"]), own)):
+                    if not r.get("ok") and r.get("error") != "message_not_found":
+                        print("   app delete", m["ts"], r.get("error"))
             if utok:
-                bad = 0
-                for m in sorted(user, key=lambda m: m["ts"], reverse=True):
-                    r = slack("chat.delete", token=utok, channel=ch, ts=m["ts"])
-                    bad += not r.get("ok") and r.get("error") != "message_not_found"
+                with ThreadPoolExecutor(max_workers=4) as ex:
+                    res = list(ex.map(lambda m: slack("chat.delete", token=utok, channel=ch, ts=m["ts"]), user))
+                bad = sum(not r.get("ok") and r.get("error") != "message_not_found" for r in res)
                 if bad:
                     print(f"   {bad} user messages not deleted (user token lacks chat:write or not the author)")
             elif user:
@@ -572,20 +657,24 @@ def reset(execute):
 
     def jira_clean():
         step("4. Jira COCD (label gd-demo, protected " + ", ".join(sorted(PROTECTED_JIRA)) + ")")
-        for i in jira_issues(JIRA_RUN_JQL):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def close_one(i):
             k, f = i["key"], i["fields"]
             assert k not in PROTECTED_JIRA
             print(f"   {k} [{f['status']['name']}] {f['summary'][:70]} -> close + relabel gd-demo-archived")
             if not execute:
-                continue
+                return
             # The Jira MCP exposes no delete: close the issue and drop the gd-demo label instead.
-            tr = jira("getTransitionsForJiraIssue", {"issueIdOrKey": k}).get("transitions", [])
-            done = next((t for t in tr if t["to"]["statusCategory"]["key"] == "done"), None)
-            if done and f["status"]["statusCategory"]["key"] != "done":
-                jira("transitionJiraIssue", {"issueIdOrKey": k, "transition": {"id": done["id"]}})
+            if f["status"]["statusCategory"]["key"] != "done":
+                tr = jira("getTransitionsForJiraIssue", {"issueIdOrKey": k}).get("transitions", [])
+                done = next((t for t in tr if t["to"]["statusCategory"]["key"] == "done"), None)
+                if done:
+                    jira("transitionJiraIssue", {"issueIdOrKey": k, "transition": {"id": done["id"]}})
             labels = [l for l in f["labels"] if l != "gd-demo"] + ["gd-demo-archived"]
             jira("editJiraIssue", {"issueIdOrKey": k, "fields": {"labels": labels}})
-        for k in sorted(PROTECTED_JIRA):
+
+        def protected_one(k):
             i = jira("getJiraIssue", {"issueIdOrKey": k, "fields": ["status"]})
             st = i["fields"]["status"]
             print(f"   {k} protected, status {st['name']}")
@@ -595,6 +684,11 @@ def reset(execute):
                 if todo:
                     jira("transitionJiraIssue", {"issueIdOrKey": k, "transition": {"id": todo["id"]}})
                     print("   COCD-9 reopened to", todo["to"]["name"])
+
+        with ThreadPoolExecutor(max_workers=6) as ex:  # each ticket is ~3 calls of ~2 s: side by side, not in turn
+            work = [ex.submit(close_one, i) for i in jira_issues(JIRA_RUN_JQL)] + [ex.submit(protected_one, k) for k in sorted(PROTECTED_JIRA)]
+            for w in work:
+                w.result()
 
     def task_clean():
         step("5. SnowBots task board (" + ", ".join(sorted(TASK_PROJECTS)) + "; created by gd-* bots or the watcher)")
@@ -612,8 +706,7 @@ def reset(execute):
             print(f"   trash {f['name']} ({f['id']}, created {f['createdTime']})")
             if execute:
                 gd_mcp.call("drive", "trash_file", {"fileId": f["id"]})
-        for n, (mt, tr) in drive_seed_state().items():
-            print(f"   seed {n}: modified {mt}{' TRASHED' if tr else ''}")
+        # seeds are checked once, in verify (was printed here too: +4.7 s)
 
     def v12():
         step("7. v1.2 duplicate-claims story (remediation log, intake inbox, GitHub PR/branch/main, DCM PROD)")
@@ -686,15 +779,34 @@ def reset(execute):
         print(f"   {r['C']} finished commands, {r['F']} facts")
         if execute:
             sq(f"DELETE FROM {CORE}.GD_CONSOLE_COMMANDS WHERE status <> 'RUNNING'")
-            sq(f"DELETE FROM {CORE}.GD_CONSOLE_FACTS WHERE key NOT LIKE 'config%' AND key <> 'agent_heartbeat'")
+            sq(f"DELETE FROM {CORE}.GD_CONSOLE_FACTS WHERE key NOT LIKE 'config%' AND key NOT IN ('agent_heartbeat', 'reset_progress')")
 
-    for name, fn in [("quiesce", quiesce), ("sim", sim), ("ops", ops), ("slack", slack_clear), ("jira", jira_clean),
-                     ("tasks", task_clean), ("drive", drive_clean), ("v1.2", v12), ("watcher", watcher), ("goals", goals),
-                     ("console", console)]:
-        guard(name, fn)
+    # Stages run side by side where nothing depends on order (2026-12-20: one after another took ~80 s of the reset).
+    # quiesce first (bots quiet); the code baseline (v1.2) after the data reset, since both touch intake; the Day-0
+    # goal-watch baseline (goals) after the data reset, since it records the Day-0 numbers; verify last.
+    groups = [[("quiesce", quiesce)],
+              [("sim", sim), ("ops", ops), ("slack", slack_clear), ("jira", jira_clean), ("tasks", task_clean),
+               ("drive", drive_clean), ("watcher", watcher)],
+              [("v1.2", v12), ("goals", goals), ("console", console)]]
+    if execute:  # nothing is touched if a service is unreachable: a half reset is worse than none
+        try:
+            online()
+        except SystemExit as e:
+            print(f"   ERROR {e}", flush=True); report("quiesce", "error")
+            save_state("last_reset.json", {"at": started, "errors": [str(e)], "timings": {}})
+            raise
+    for g in groups:
+        ts = [threading.Thread(target=guard, args=(n, f), daemon=True) for n, f in g]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
     if execute:
-        save_state("last_reset.json", {"at": datetime.now(timezone.utc).isoformat(), "errors": errors})
-        return verify(errors)
+        t0 = time.time(); report("verify", "running"); rc = verify(errors); timings["verify"] = round(time.time() - t0, 1)
+        report("verify", "done" if rc == 0 else "error")
+        print("   reset stage timings (s):", json.dumps(timings), flush=True)
+        save_state("last_reset.json", {"at": started, "errors": errors, "timings": timings})
+        return rc
     print("\nDry run only: nothing changed.")
     return 1 if errors else 0
 
@@ -704,14 +816,19 @@ def verify(prior_errors=()):
     step("VERIFY: Day 0")
     rows = []
 
-    def chk(item, fn):
+    pending = []
+
+    def run_chk(item, fn):
         try:
             ok, detail = fn()
         except SystemExit as e:
             ok, detail = False, str(e)
         except Exception as e:
             ok, detail = False, f"error: {e}"
-        rows.append((item, "PASS" if ok else "FAIL", detail))
+        return (item, "PASS" if ok else "FAIL", detail)
+
+    def chk(item, fn):  # queued, then run side by side (each check is a separate read)
+        pending.append((item, fn))
 
     def c_sim():
         fp = val("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT")
@@ -821,11 +938,14 @@ def verify(prior_errors=()):
         if not hb:
             return False, f"{HEARTBEAT} missing"
         ok_t, base = hb["title"] == HEARTBEAT_TITLE, fp in ((hb.get("checkState") or {}).get("summary", ""))
-        return bool(hb.get("enabled")) and ok_t and base, (f"{'enabled' if hb.get('enabled') else 'DISABLED'}; wake text "
+        return not hb.get("enabled") and ok_t and base, (f"{'ON (should be off until the goal is approved)' if hb.get('enabled') else 'off until the goal is approved'}; wake text "
                 f"{'starts the plan' if ok_t else 'OUTDATED'}; baseline {'= Day-0 ' + fp if base else 'not Day 0 (reset runs it once)'}")
 
     chk("v1.3 no demo goals before approval", c_goals)
-    chk("v1.3 heartbeat: enabled, plan wake text, Day-0 baseline", c_heartbeat)
+    chk("v1.3 goal watch: off at Day 0, plan wake text, Day-0 baseline", c_heartbeat)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        rows.extend(ex.map(lambda a: run_chk(*a), pending))
     return table(rows, prior_errors)
 
 
@@ -913,7 +1033,18 @@ def remediate(key, approval="Claims Data Steward approved the [Decision] in #dem
 
 
 def fixit_pr(key):
-    """Fix-it: rebuild the fix branch on top of main from tag demo-fix and open the PR via fixit_open_pr.yml."""
+    """Fix-it: rebuild the fix branch on top of main from tag demo-fix and open the PR via fixit_open_pr.yml.
+    One at a time: the Fix-it Bot and the agent's stall hand-off both called this 25 s apart (2026-12-20) and the
+    second workflow run failed with 'a pull request already exists' (a red X in GitHub). The lock makes the second
+    caller wait, then reuse the PR the first one opened."""
+    import fcntl
+    os.makedirs(STATE, exist_ok=True)
+    with open(os.path.join(STATE, "fixit_pr.lock"), "a+") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        return _fixit_pr(key)
+
+
+def _fixit_pr(key):
     prs = open_fix_prs()
     if prs:
         print(json.dumps({"pr": prs[0]["number"], "url": prs[0]["url"], "reused": True})); return 0
@@ -955,10 +1086,10 @@ def fixit_pr(key):
     return 0
 
 
-def latest_run(workflow, after):
-    runs = gh_json("run", "list", "-R", GH_REPO, "--workflow", workflow, "-L", "5",
-                   "--json", "databaseId,status,conclusion,createdAt,url") or []
-    runs = [r for r in runs if r["createdAt"] >= after]
+def latest_run(workflow, after, sha=None):
+    runs = gh_json("run", "list", "-R", GH_REPO, "--workflow", workflow, "-L", "8",
+                   "--json", "databaseId,status,conclusion,createdAt,url,headSha") or []
+    runs = [r for r in runs if r["createdAt"] >= after and (sha is None or r.get("headSha") == sha)]
     return runs[0] if runs else None
 
 
@@ -999,9 +1130,50 @@ def release(pr):
     return 0 if r["conclusion"] == "success" and guard else 1
 
 
+def _approval_guard(channel, thread_ts, text):
+    """Approval threads get exactly one 'Done' / 'Approved' reply, and every $ figure in them must be a real option's
+    (run 12, 2026-12-21: two 'Done' replies, and 'prior authorization ... $1.5M a year' for the approved $118.5M OPT-1)."""
+    if channel != APPROVALS_CH or not thread_ts or thread_ts == "-":
+        return None
+    def kind(t):  # the one acknowledgement ("Approved: ...") and the one closing reply ("Done ..." / "Approved and done ...")
+        t = re.sub(r"^\[CoS\]\s*", "", (t or "").strip()).lower()
+        return "done" if t.startswith(("done", "approved and done")) else "ack" if t.startswith("approved") else None
+    head = kind(text)
+    if head:
+        bot_uid = slack_cfg()["botUserId"]
+        for m in thread_replies(channel, thread_ts):
+            if m.get("ts") != thread_ts and (m.get("user") == bot_uid or m.get("bot_id")) and kind(m.get("text")) == head:
+                return f"skipped: this thread already has its '{head}' reply ({m['ts']}); one per approval"
+    amounts = [float(x) for x in re.findall(r"\$\s?(\d+(?:\.\d+)?)\s?M\b", text)]
+    if amounts:
+        real = [float(r["M"]) for r in sq(f"SELECT ROUND(annual_savings_usd / 1e6, 1) m FROM {CORE}.GD_OPTIONS")]
+        if real:
+            bad = [a for a in amounts if not any(abs(a - r) <= max(0.6, 0.05 * r) for r in real)]
+            if bad:
+                raise SystemExit(f"refusing: ${bad}M matches no option. Real annual savings: "
+                                 + ", ".join(f"${r}M" for r in real) + ". Use `demo_ops.py ack-option <thread_ts> OPT-n` for the approval reply.")
+    return None
+
+
+def ack_option(thread_ts, opt):
+    """The Chief Actuary's options approval, acknowledged from the data (name, MLR points, $, landing MLR), never from memory."""
+    r = sq(f"SELECT option_id, name, mlr_impact_pts, annual_savings_usd, landing_mlr_forward FROM {CORE}.GD_OPTIONS WHERE option_id = '{opt}'")
+    if not r or not re.fullmatch(r"OPT-\d+", opt):
+        raise SystemExit(f"usage: demo_ops.py ack-option <thread_ts> OPT-n   (no option {opt!r})")
+    o = r[0]
+    text = (f"Approved: {o['NAME'].lower()} ({o['OPTION_ID']}). It takes {abs(float(o['MLR_IMPACT_PTS'])):.2f} MLR points off, about "
+            f"${float(o['ANNUAL_SAVINGS_USD']) / 1e6:.1f}M a year, and MLR lands at {float(o['LANDING_MLR_FORWARD']):.2f}%, back in the "
+            "86-87% band. We are handing it to the UM team now; nothing changes until the UM Director accepts it. \u2014 Chief of Staff")
+    return say(APPROVALS_CH, thread_ts, text)
+
+
 def say(channel, thread_ts, text):
     if channel not in SLACK_CHANNELS:
         raise SystemExit(f"refusing to post outside the demo channels {sorted(SLACK_CHANNELS)}")
+    skip = _approval_guard(channel, thread_ts, text)
+    if skip:
+        print(json.dumps({"ok": True, "skipped": skip}))
+        return 0
     args = {"channel": channel, "text": text}
     if thread_ts and thread_ts != "-":
         args["thread_ts"] = thread_ts
@@ -1150,13 +1322,55 @@ def monitor_setup():
     return 0 if r.get("ok") else 1
 
 
+FEED_ROLES = (("Chief of Staff", "Chief of Staff Bot"), ("Data Quality", "Data Quality Bot"), ("Trend", "Trend Analyst Bot"),
+              ("Reserving", "Reserving Bot"), ("FinOps", "FinOps Bot"), ("Engineering", "Fix-it Bot"), ("Fix-it", "Fix-it Bot"))
+
+
+def _plain(t):
+    """Slack mrkdwn -> plain business English for the exec story feed."""
+    t = re.sub(r"<@[A-Z0-9]+>", "", t)
+    t = re.sub(r"<(https?://[^|>]+)\|([^>]+)>", r"\2", t)
+    t = re.sub(r"<https?://[^>]+>", "", t)
+    t = re.sub(r"^\[(CoS|Decision|Kickoff|Goal proposal)\]\s*", "", t.strip())
+    t = re.sub(r"[*_`~]", "", t)
+    t = re.sub(r"\s*(\(line \d+\)|[\u2014-]\s*line \d+( [A-Z])?)", "", t)  # transcript line refs mean nothing on screen
+    t = re.sub(r"\s*\u2014\s*[A-Z][A-Za-z ]+$", "", t.strip())  # drop the role signature
+    import html
+    return html.unescape(re.sub(r"\s+", " ", t).strip())  # Slack sends &lt; &gt; &amp;: the app escapes once itself
+
+
+def live_feed():
+    """The bots' and leaders' latest posts and approval replies since Day 0, newest last, for the app's activity feed."""
+    items = []
+    for ch in (OFFICE_CH, APPROVALS_CH):
+        for m in since_marker(ch):
+            t = m.get("text", "")
+            if t.startswith(SLACK_MARKER):
+                continue
+            who = next((n for k, n in FEED_ROLES if f"\u2014 {k}" in t or f"- {k}" in t[-40:]), None)
+            kind = "ask" if ("[Decision]" in t or t.startswith(PROPOSAL_TAG)) else "bot"
+            items.append({"ts": m["ts"], "who": who or "Chief of Staff Bot", "kind": kind, "text": _plain(t)[:600]})
+            if ch == APPROVALS_CH and kind == "ask" and m.get("reply_count"):
+                for r in thread_replies(ch, m["ts"]):
+                    rt = r.get("text", "")
+                    if re.match(r"^\s*(approve|confirm|reject|hold|adjust)\b", rt, re.I):
+                        role = "Chief Actuary" if (t.startswith(PROPOSAL_TAG) or "opt-1" in t.lower() or "site-of-care" in t.lower()) else "Data Steward"
+                        items.append({"ts": r["ts"], "who": role, "kind": "human", "text": rt.strip()[:120]})
+    items.sort(key=lambda x: float(x["ts"]))
+    return items[-30:]
+
+
+_FEED_AT = 0
+
+
 def refresh_console_facts(sf, slow):
     f = {"agent_heartbeat": (f"{time.time():.0f}", None), "plan_ops_url": ("Plan Operations", APP)}
     goals = [g for g in demo_goals() if g.get("status") == "active"]
     f["goals_live"] = (len(goals), None)
-    if not slow:
+    lr = load_state("last_reset.json") or {}
+    if not slow or lr.get("running"):  # a reset is clearing the facts: writing any now would put the last run's back
         return f
-    after = (load_state("last_reset.json") or {}).get("at", "1970-01-01T00:00:00Z")
+    after = lr.get("at", "1970-01-01T00:00:00Z")
 
     def part(fn):  # one source failing (MCP token, gh, Slack) must not stop the others or the agent
         try:
@@ -1165,6 +1379,9 @@ def refresh_console_facts(sf, slow):
             if isinstance(e, KeyboardInterrupt):
                 raise
             print(time.strftime("%H:%M:%S"), f"facts {fn.__name__}:", str(e)[:200], flush=True)
+            if any(k in str(e) for k in ("nodename nor servname", "Name or service not known", "i/o timeout", "error connecting",
+                                         "Network is unreachable", "timed out")):
+                net_errs.append(fn.__name__)
 
     def slack_links():
         for ch in (OFFICE_CH, APPROVALS_CH):
@@ -1184,6 +1401,50 @@ def refresh_console_facts(sf, slow):
                     if key == "slack_proposals" and key in f:
                         continue  # link the first proposal
                     f[key] = (None, permalink(ch, m["ts"]))
+                # The person's own approval, the moment it lands (the app shows it before the bots act on it)
+                ak = {"slack_proposals": "approved_goal", "slack_dq_decision": "approved_cleanup",
+                      "slack_options_decision": "approved_options"}.get(key)
+                if ak and ak not in f and m.get("reply_count"):
+                    for r in thread_replies(ch, m["ts"]):
+                        rt = (r.get("text") or "").strip()
+                        if not rt.startswith("[CoS]") and re.match(r"^(approve|confirm|yes)\b", rt, re.I):
+                            f[ak] = (r["ts"], permalink(ch, r["ts"]))
+                            break
+
+    def bots_busy():
+        """Which demo bots are mid-task (the app warns before a Reset, which would wait for them)."""
+        names = {"gd-demo-chief-of-staff": "Chief of Staff Bot", "gd-data-quality-lineage": "Data Quality Bot", "gd-trend-analyst": "Trend Analyst Bot",
+                 "gd-reserving": "Reserving Bot", "gd-finops": "FinOps Bot", "gd-fixit-engineer": "Fix-it Bot"}
+        busy = sorted({names.get(t.get("personaId"), "A demo bot") for t in run_tasks() if t.get("working") or t.get("status") == "running"})
+        f["bots_busy"] = (json.dumps(busy), None)
+
+    def handoffs():
+        """The bots' real hand-offs since the reset, from their conversations: 'GD_<sender> says: ...' lands in the
+        receiver's conversation. The app draws only these, so every line on screen is one that happened."""
+        bot = {"gd-demo-chief-of-staff": "cos", "gd-data-quality-lineage": "dq", "gd-trend-analyst": "trend",
+               "gd-reserving": "res", "gd-finops": "fin", "gd-fixit-engineer": "fix"}
+        since = datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp() * 1000
+        with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=10) as r:
+            ss = [x for x in json.load(r)["sessions"] if x.get("personaId") in bot and (x.get("createdAt") or 0) > since]
+        out, now = [], time.time() * 1000
+        for x in sorted(ss, key=lambda x: x["createdAt"]):
+            t = x.get("title") or ""
+            # the address names the sender exactly (ahp-session:/peer/<from>/<to>/...); the title is renamed by topic
+            u = (x.get("uri") or "").split("/")
+            frm = bot.get(u[2]) if len(u) > 3 and u[1] == "peer" else None
+            out.append({"from": frm or "agent", "to": bot[x["personaId"]],
+                        "at": int(x["createdAt"] / 1000), "last": int((x.get("lastAt") or x["createdAt"]) / 1000),
+                        "live": now - (x.get("lastAt") or 0) < 60000, "t": t.split(" says:", 1)[-1].strip()[:80]})
+        # story events in real time, so the app can window hand-offs (event_ts is account-zone NTZ)
+        marks = {r["T"]: int(time.time()) - int(r["AGE"]) for r in sf.q(
+            f"SELECT event_type t, DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) age FROM {CORE}.GD_SIM_EVENTS "
+            "WHERE event_type IN ('FEED_RESEND','REMEDIATE_BATCH','FEB_CLOSE','DRAFT_OPTIONS','FAST_FORWARD') GROUP BY 1")}
+        f["handoffs"] = (json.dumps({"h": out[-60:], "marks": marks}), None)
+
+    def part1_wrap():
+        """Part 1 is over once the Chief of Staff Bot has posted its Part 1 wrap-up (Scenario 2 waits for it)."""
+        msgs = [m for m in channel_messages(OFFICE_CH) if float(m["ts"]) > datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp()]
+        f["p1_wrap"] = ("true" if any("part 1 done" in (m.get("text") or "").lower() for m in msgs) else "false", None)
 
     def jira_link():
         inc = jira_issues(JIRA_RUN_JQL + ' AND labels = "gd-data-incident" ORDER BY created DESC')
@@ -1193,15 +1454,16 @@ def refresh_console_facts(sf, slow):
 
     def github():
         prs = gh_json("pr", "list", "-R", GH_REPO, "--state", "all", "--head", FIX_BRANCH, "-L", "3",
-                      "--json", "number,url,state,mergedAt,createdAt") or []
+                      "--json", "number,url,state,mergedAt,createdAt,mergeCommit") or []
         prs = [p for p in prs if p["createdAt"] >= after[:19]]
         if prs:
             p = prs[0]
             f["pr"] = (f"#{p['number']} {p['state'].lower()}", p["url"])
             f["pr_merged"] = ("true" if p.get("mergedAt") else "false", None)
-        run = latest_run("dcm_deploy_prod.yml", after[:19])
-        if run:
-            f["deploy_run"] = (f"{run['status']} {run.get('conclusion') or ''}".strip(), run["url"])
+            sha = (p.get("mergeCommit") or {}).get("oid")
+            run = latest_run("dcm_deploy_prod.yml", after[:19], sha) if sha else None
+            if run:  # only the release of this run's merged fix, never the reset's own restore commit
+                f["deploy_run"] = (f"{run['status']} {run.get('conclusion') or ''}".strip(), run["url"])
 
     def guard():
         ddl = sf.q("SELECT GET_DDL('PROCEDURE','GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)') d")[0]["D"] or ""
@@ -1217,9 +1479,52 @@ def refresh_console_facts(sf, slow):
             p = next((x for x in pols if x.get("option_id") == "OPT-1"), None)
             f["ops_policy_status"] = ((p or {}).get("policy_status"), APP)
 
-    for fn in (slack_links, jira_link, github, guard, plan_ops):
-        part(fn)
+    # The sources are independent: read them at the same time, so a refresh costs the slowest one, not the sum.
+    # guard() uses Snowflake, and one connector session must not be shared across threads: it gets its own.
+    global _FEED_AT
+    net_errs = []
+    fns = [slack_links, jira_link, github, plan_ops, bots_busy, handoffs, part1_wrap]
+    if time.time() - _FEED_AT > 6:  # Slack rate limits: the feed refreshes every 6 s
+        _FEED_AT = time.time()
+        fns.append(lambda: f.__setitem__("feed", (json.dumps(live_feed()), None)))
+    ts = [threading.Thread(target=part, args=(fn,), daemon=True) for fn in fns]
+    for t in ts:
+        t.start()
+    part(guard)
+    for t in ts:
+        t.join(timeout=30)
+    # outage handling (2026-12-20: home DNS dropped for 1-2 min at a time and a bot's turn stalled 25 min):
+    # tell the app, and once the connection is back, nudge each demo bot that went quiet mid-step, once per outage
+    net = load_state("net.json") or {}
+    if len(set(net_errs)) >= 2:
+        if not net.get("down_since"):
+            net = {"down_since": time.time()}; print(time.strftime("%H:%M:%S"), "network: lost (", ", ".join(sorted(set(net_errs))), ")", flush=True)
+        f["net_down"] = (str(int(net["down_since"])), None)
+    elif net.get("down_since"):
+        f["net_down"] = ("", None)
+        threading.Thread(target=resume_after_outage, args=(net["down_since"],), daemon=True).start()
+        print(time.strftime("%H:%M:%S"), f"network: back after {int(time.time() - net['down_since'])}s", flush=True)
+        net = {}
+    else:
+        f["net_down"] = ("", None)
+    save_state("net.json", net)
     return f
+
+
+def resume_after_outage(down_since):
+    """After a network drop, a bot whose turn was in flight can hang or lose the thread. Any demo task still open that
+    has not moved since the drop gets one short 'resume' task for its bot."""
+    time.sleep(20)  # give in-flight turns a moment to retry on their own
+    for t in run_tasks():
+        if t.get("status") in ("open", "running") and (t.get("updatedAt") or t.get("createdAt") or 0) / 1000 < down_since + 30:
+            bot = t.get("personaId")
+            c, _ = http("POST", SNOWBOTS + "/tasks", body={
+                "title": f"[GD run] Resume after a network drop: {t['title'][:60]}", "personaId": bot, "project": "Goal-Driven Actuary Demo",
+                "priority": "high", "start": True,
+                "notes": ("The laptop lost its internet connection for a minute or two, so a step of yours may not have finished. "
+                          f"Check where you are on '{t['title'][:80]}' (Slack, Jira, GitHub, the UM app) and finish it. Do not repeat a post "
+                          "or an action that already went through.")})
+            print(time.strftime("%H:%M:%S"), f"network: resume nudge for {bot} ({t['title'][:50]}): HTTP {c}", flush=True)
 
 
 def _console_run(sf, c):
@@ -1227,19 +1532,22 @@ def _console_run(sf, c):
     args = json.loads(c["ARGS"]) if isinstance(c.get("ARGS"), str) and c["ARGS"] else (c.get("ARGS") or {})
     try:
         if cmd == "play_meeting":
-            mode = "notes"  # MEETING_NOTES_SPEC.md v1.3: no recording, no clip, no Zoom call
-            notes = ("Presenter console: the presenter pressed 'Hand to Chief of Staff' on the meeting-notes card 'Q1 MA Pricing Review'. "
-                     "Read the notes in goal_driven_demo/zoom_pickup/fallback_summary.json (source: meeting-notes; four Chief Actuary lines + summary, about MA MLR only). If it mentions anything other than MA MLR, the 85% floor, priced options or approval, do not filter it: post nothing and tell Snowy in the GD group chat what it contained. "
-                     "Post [Kickoff] in #demo-gd-actuary-office (C0CSRM36PK9) about the one MLR goal only: MA MLR 86-87% (line 1), never below 85% (line 2), options priced in MLR pts and $ (line 3), nothing moves without approval (line 4), then run "
+            mode = "transcript"  # the meeting's own 11-line transcript (zoom_pickup/meeting_transcript.json); no live Zoom call
+            notes = ("The presenter handed the Q1 MA Pricing Review meeting to you. Read its transcript in "
+                     "goal_driven_demo/zoom_pickup/meeting_transcript.json (source: meeting-transcript): 11 lines, four leaders, the same "
+                     "meeting the audience just watched (synthetic). Keep only what the Chief Actuary decided. In scope: MA MLR held at 86-87% "
+                     "(line 4), never below the 85% CMS floor (line 6), hearing the same week and every option priced in MLR points and dollars "
+                     "(line 8), and saying what drives a move, a data problem or real cost, with nothing changing until she approves (line 10). "
+                     "If it contains anything else, do not filter it: post nothing and tell Snowy what it contained. "
+                     "Post [Kickoff] in #demo-gd-actuary-office (C0CSRM36PK9) about the one MLR goal, citing those lines, then run "
                      "`python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py goal-proposals \"Q1 MA Pricing Review\"` "
-                     "so the one [Goal proposal] (G1, MLR) lands in #demo-gd-approvals (C0CSRM35MSB), each number traced to its line "
-                     "(e.g. from line 1: \"eighty-six and a half\"). Owners confirm only in #demo-gd-approvals. "
+                     "so the one [Goal proposal] (G1, MLR) lands in #demo-gd-approvals (C0CSRM35MSB). Owners confirm only in #demo-gd-approvals. "
                      "Do NOT create any goal: goals are created only after the owner confirms a [Goal proposal]. "
                      "If this turn has no Slack tool, post with demo_ops.py say.")
-            code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] Scene 0: meeting notes handed to Chief of Staff", "notes": notes,
+            code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] Scene 0: meeting transcript handed to Chief of Staff", "notes": notes,
                                                              "personaId": GOAL_BOT, "project": "Goal-Driven Actuary Demo",
                                                              "priority": "high", "start": True})
-            ok, res = code == 200, "CoS reading the meeting notes" if code == 200 else f"task HTTP {code}: {str(r)[:200]}"
+            ok, res = code == 200, "CoS reading the meeting transcript" if code == 200 else f"task HTTP {code}: {str(r)[:200]}"
         elif cmd == "merge_pr":
             prs = open_fix_prs()
             if not prs:
@@ -1277,9 +1585,49 @@ def cos_task(title, notes):
     return code == 200
 
 
+_WATCH_AT = 0
+
+
+def bot_last_active(bot):
+    """Seconds since the bot's latest activity in any of its conversations (None if it has none)."""
+    try:
+        with urllib.request.urlopen(SNOWBOTS + "/sessions?botId=" + bot, timeout=10) as r:
+            # ?botId= does not filter: keep only this bot's own conversations
+            last = max([(x.get("lastAt") or 0) for x in json.load(r)["sessions"] if x.get("personaId") == bot] or [0])
+        return time.time() - last / 1000 if last else None
+    except Exception:  # noqa: BLE001 - unknown means treat as idle
+        return None
+
+
+def watch_sync(sf):
+    """The goal watch runs only while a demo goal is live: on (every minute) after the Chief Actuary approves, off when it closes.
+    Hands off during a reset: the reset runs the watch for the Day-0 baseline and switches it off itself."""
+    global _WATCH_AT
+    if time.time() - _WATCH_AT < 10:
+        return
+    _WATCH_AT = time.time()
+    if sf.q(f"SELECT 1 FROM {CORE}.GD_CONSOLE_COMMANDS WHERE cmd = 'reset' AND status IN ('PENDING', 'RUNNING') LIMIT 1"):
+        return
+    live = any(g["status"] == "active" for g in demo_goals())
+    # Hold the watch while the Chief of Staff Bot is mid-turn: a second wake-up during the first (run 10, 22:14:51)
+    # only duplicates work. The change is still there when the watch resumes, so the next check wakes it once.
+    busy = bot_last_active(GOAL_BOT)
+    if live and busy is not None and busy < 45:
+        live = False
+    hb = heartbeat() or {}
+    if live != bool(hb.get("enabled")) or (live and hb.get("schedule") != WATCH_SCHEDULE):
+        c, _ = http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"enabled": live, "schedule": WATCH_SCHEDULE})
+        print(time.strftime("%H:%M:%S"), f"goal watch {'on (every minute)' if live else 'held (Chief of Staff Bot mid-turn or no live goal)'}: HTTP {c}", flush=True)
+
+
 def console_wakes(sf, f):
     """Story hand-offs nothing else wakes the Chief of Staff for. Each fires once per Day 0."""
-    at = (load_state("last_reset.json") or {}).get("at", "")
+    lr = load_state("last_reset.json") or {}
+    # Nothing fires during a reset: the facts still show the last run, so every trigger would fire again
+    # (2026-12-20 run 12: two CoS wakes and the 3-close epilogue started mid-reset, moving the clock past Day 0)
+    if lr.get("running") or sf.q(f"SELECT 1 FROM {CORE}.GD_CONSOLE_COMMANDS WHERE cmd = 'reset' AND status IN ('PENDING', 'RUNNING') LIMIT 1"):
+        return
+    at = lr.get("at", "")
     st = load_state("console_wakes.json") or {}
     if st.get("reset_at") != at:
         st = {"reset_at": at, "fired": []}
@@ -1305,8 +1653,8 @@ def console_wakes(sf, f):
                         f"1. `bash ~/Projects/goal-driven-actuary-demo/ops_v11/tests/cos_ops.sh activate {acts.get('action_id')}` (activate_policy via MCP; "
                         "it is refused unless ACCEPTED). 2. Reply in the options [Decision] thread in #demo-gd-approvals: "
                         "'[CoS] Approved and done: the UM Director accepted the infusion site-of-care policy, and it is now live in Plan Operations. "
-                        "It takes effect from the next month-end close. Details in thread. \u2014 Chief of Staff' (put the policy id in a thread reply, not the post). 3. Once GOAL_DRIVEN_DEMO.CORE.GD_V_OPS_PIPELINE shows "
-                        f"policy_status ACTIVE (mirror ~1 min; poll every 20 s), run `{OPS} monitor-setup` (posts the 40/75/90 monitor and marks Part 2 met). "
+                        "It takes effect from the next month-end close. Details in thread. \u2014 Chief of Staff' (put the policy id in a thread reply, not the post). "
+                        "Then end your turn: do NOT wait for the mirror and do NOT run monitor-setup; savings monitoring starts automatically once the policy shows ACTIVE. "
                         "Never call GD_SIM_APPLY_OPTION. Use demo_ops.py say for Slack if this turn has no Slack tool."),
         "review": (get("monitoring")[0] == "on",
                    "Draft next month's review update",
@@ -1326,11 +1674,20 @@ def console_wakes(sf, f):
                      "rolling MLR now from GD_SCORECARD_SNAPSHOT. Label it simulated. Say it in dollars and MLR points (no view or table names), "
                      "3-6 lines, signed '\u2014 Chief of Staff'."),
     }
-    # Fix-it hand-off: if the PR has not been opened 2 min after the remediation, start the queued Fix-it task
-    # (or open one), so Part 1 never stalls on a task the Chief of Staff queued but did not start.
+    # Fix-it safety net: the Chief of Staff Bot briefs the Fix-it Bot itself after the cleanup. Only if it has not done so
+    # 4 min after the remediation (no Fix-it conversation since then) does the agent start one, so Part 1 never stalls.
+    # (2026-12-20: at 20 s this fired before the Chief of Staff Bot's own brief, so the PR came from automation.)
     rem_age = sf.q(f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) s FROM {CORE}.GD_SIM_EVENTS "
                    "WHERE event_type = 'REMEDIATE_BATCH'")[0]["S"]
-    if rem_age is not None and rem_age > 120 and not get("pr")[1] and "fixit" not in st["fired"]:
+    briefed = False
+    if rem_age is not None and 240 < rem_age < 3600 and not get("pr")[1] and "fixit" not in st["fired"]:
+        try:
+            with urllib.request.urlopen(SNOWBOTS + "/sessions?botId=gd-fixit-engineer", timeout=10) as r:
+                briefed = any(x.get("personaId") == "gd-fixit-engineer" and x["createdAt"] / 1000 > time.time() - rem_age
+                              for x in json.load(r)["sessions"])
+        except Exception:
+            pass
+    if rem_age is not None and 240 < rem_age < 3600 and not briefed and not get("pr")[1] and "fixit" not in st["fired"]:
         key = (get("jira")[0] or "").split(" ")[0]
         # only tasks for THIS run's Jira key count; an old run's open task (e.g. COCD-15) is never restarted
         fx = [t for t in tasks() if t.get("personaId") == "gd-fixit-engineer" and t.get("status") == "open"
@@ -1343,9 +1700,40 @@ def console_wakes(sf, f):
         else:
             ok = http("POST", SNOWBOTS + "/tasks", body={"title": f"[GD run] Fix-it PR for {key}", "personaId": "gd-fixit-engineer",
                       "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True,
-                      "notes": f"Run `{OPS} fixit-pr {key}` and post the PR URL with `{OPS} say C0CSRM36PK9 - \"[CoS] Fix-it PR for {key}: <url>\"`."})[0] == 200
+                      "notes": f"Run `{OPS} fixit-pr {key}`. That is all: the agent posts the PR link in Slack itself."})[0] == 200
         if ok:
-            st["fired"].append("fixit"); print(time.strftime("%H:%M:%S"), "started Fix-it hand-off", flush=True)
+            st["fired"].append("fixit"); print(time.strftime("%H:%M:%S"), "Fix-it safety net: started (no brief from the Chief of Staff Bot in 4 min)", flush=True)
+    # The safety net's PR link is posted by the agent, with the real URL (run 12: the bot posted "Fix-it PR for COCD-32:" and no link)
+    if "fixit" in st["fired"] and get("pr")[1] and "fixit_link" not in st["fired"]:
+        st["fired"].append("fixit_link")
+        key = (get("jira")[0] or "").split(" ")[0]
+        say(OFFICE_CH, "-", f"[CoS] Fix-it PR for {key}: <{get('pr')[1]}|{get('pr')[0]}>. It goes to the code owner for review.")
+    # Exec story (2026-12-20): the app starts only reset, the hand-off and the two scenarios; the rest follows reality.
+    # 1) The code owner merges the fix PR in GitHub -> start the gated PROD deploy (what the old 'merge PR' button did).
+    pr_url = get("pr")[1]
+    if (pr_url and get("pr_merged")[0] == "true" and get("guard_deployed")[0] != "true"
+            and "auto_release" not in st["fired"] and not (get("deploy_run")[0] or "").startswith(("in_progress", "queued"))):
+        st["fired"].append("auto_release")
+        n = pr_url.rstrip("/").rsplit("/", 1)[-1]
+        threading.Thread(target=lambda: subprocess.run([sys.executable, os.path.abspath(__file__), "release", n],
+                                                       capture_output=True, text=True, timeout=1500), daemon=True).start()
+        print(time.strftime("%H:%M:%S"), f"PR #{n} merged by the code owner: started the gated PROD deploy", flush=True)
+    # 1b) Policy ACTIVE in the mirror -> turn on savings monitoring (mechanical, like a scheduled job). The Chief of
+    # Staff Bot activates the policy and posts the update; it no longer waits inside its turn for the mirror.
+    if get("ops_policy_status")[0] == "ACTIVE" and get("monitoring")[0] != "on" and "auto_monitor" not in st["fired"]:
+        st["fired"].append("auto_monitor")
+        threading.Thread(target=lambda: subprocess.run([sys.executable, os.path.abspath(__file__), "monitor-setup"],
+                                                       capture_output=True, text=True, timeout=600), daemon=True).start()
+        print(time.strftime("%H:%M:%S"), "policy active: started savings monitoring", flush=True)
+    # 2) Policy active and monitored -> run the simulated epilogue (3 closes) once, labelled simulated in the app.
+    watch_sync(sf)
+    # The closes apply a policy only once it is in the Snowflake mirror (GD_SYNC_OPS_POLICIES), which lags the UM app:
+    # wait for the mirror itself, or the epilogue runs without the policy and MLR climbs (2026-12-20: 89.02%).
+    mirrored = get("monitoring")[0] == "on" and bool(sf.q(f"SELECT 1 FROM {CORE}.GD_V_OPS_PIPELINE WHERE policy_status = 'ACTIVE' LIMIT 1"))
+    if mirrored and "FAST_FORWARD" not in ev and "auto_epilogue" not in st["fired"]:
+        st["fired"].append("auto_epilogue")
+        threading.Thread(target=lambda: _Sf().q(f"CALL {CORE}.GD_SIM_FAST_FORWARD(3)"), daemon=True).start()
+        print(time.strftime("%H:%M:%S"), "monitoring on: started the simulated epilogue (3 closes)", flush=True)
     for k, (cond, title, notes) in wakes.items():  # noqa: B007
         if cond and k not in st["fired"] and cos_task(title, notes):
             st["fired"].append(k)
@@ -1354,6 +1742,10 @@ def console_wakes(sf, f):
     # sat open on 2026-12-20. Re-start any open, idle [GD run] CoS task older than 2 min, at most 3 times each.
     kicks = st.setdefault("kicks", {})
     now_ms = time.time() * 1000
+    idle = bot_last_active(GOAL_BOT)
+    if idle is not None and idle < 120:  # it is working: the queued task starts when it is free (runs 10-11 doubled work)
+        save_state("console_wakes.json", st)
+        return
     for t in tasks():
         if (t.get("personaId") == GOAL_BOT and t.get("status") == "open" and not t.get("working")
                 and t["title"].startswith("[GD run]") and now_ms - (t.get("createdAt") or now_ms) > 120000
@@ -1376,8 +1768,42 @@ def _kick_heartbeat(cmd, cid):
         print(time.strftime("%H:%M:%S"), f"heartbeat run after {cmd} #{cid} failed: {e}", flush=True)
 
 
+ACTIVE_WINDOW_S = int(os.environ.get("GD_ACTIVE_WINDOW_S", 45 * 60))  # stay active this long after the last command or bot activity
+IDLE_POLL_S = 5
+IDLE_HEARTBEAT_S = 20 * 60  # the app treats an idle agent as live for up to 25 min
+
+
+_WATCHER = None
+
+
+def watcher_session(on):
+    """The Slack approvals watcher runs only during a demo session: started when the agent goes active, stopped when idle.
+    It inherits this process's environment (GD_APPROVER, GD_TEST_NOTE, POLL) and logs to .demo_state/watcher.log."""
+    global _WATCHER
+    alive = _WATCHER is not None and _WATCHER.poll() is None
+    if on and not alive:
+        log = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".demo_state", "watcher.log"), "a")
+        _WATCHER = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "approvals_watcher.py")],
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        print(time.strftime("%H:%M:%S"), f"approvals watcher started (pid {_WATCHER.pid})", flush=True)
+    elif not on and alive:
+        _WATCHER.terminate(); _WATCHER.wait(timeout=20)
+        print(time.strftime("%H:%M:%S"), "approvals watcher stopped: no demo session", flush=True)
+
+
+def _demo_busy():
+    """A live demo goal or a working demo bot task (SnowBots API: no warehouse)."""
+    try:
+        return any(g["status"] == "active" for g in demo_goals()) or any(
+            t.get("working") or t.get("status") == "running" for t in run_tasks())
+    except Exception:
+        return False
+
+
 def console_agent():
-    import threading
+    import threading, atexit, signal
+    atexit.register(lambda: watcher_session(False))  # never leave the watcher running without the agent
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     sf, last_slow = _Sf(), 0
     done_sql = (f"SELECT cmd_id, cmd FROM {CONSOLE_CMDS} WHERE runner = 'APP' AND status = 'DONE' "
                 f"AND cmd IN ({', '.join(repr(c) for c in HB_AFTER)})")
@@ -1387,10 +1813,33 @@ def console_agent():
          "result = 'expired: queued while the agent was offline, or orphaned by an agent that stopped' "
          "WHERE (runner = 'AGENT' AND status = 'RUNNING') "  # only this agent runs AGENT commands: a RUNNING one is orphaned
          "OR (status IN ('PENDING', 'RUNNING') AND requested_ts < DATEADD(minute, -10, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ))")
-    print(f"console agent: polling {CONSOLE_CMDS} every 3s; facts every 3s (links every 15s)", flush=True)
+    print(f"console agent: polling {CONSOLE_CMDS} every 3s while a demo is active; idle between demos "
+          f"(warehouse-free check every {IDLE_POLL_S}s)", flush=True)
+    active_until, rows_seen, idle_hb = time.time() + ACTIVE_WINDOW_S, None, 0
     while True:
         try:
+            # Idle between demos: SHOW TABLES runs in cloud services, so the warehouse can suspend. A button press adds a
+            # command row, which wakes the agent within IDLE_POLL_S. A live demo goal or a working bot task keeps it active.
+            if time.time() > active_until:
+                rows = sf.q(f"SHOW TABLES LIKE 'GD_CONSOLE_COMMANDS' IN SCHEMA {CORE}")[0]["rows"]
+                if rows_seen is not None and rows != rows_seen or _demo_busy():
+                    active_until = time.time() + ACTIVE_WINDOW_S
+                    print(time.strftime("%H:%M:%S"), "active: demo activity", flush=True)
+                rows_seen = rows
+                if time.time() <= active_until:
+                    continue
+                watcher_session(False)
+                if time.time() - idle_hb > IDLE_HEARTBEAT_S:  # keeps the app's Live light on (one short warehouse wake)
+                    set_facts(sf, {"agent_heartbeat": (f"{time.time():.0f}", None), "agent_mode": ("idle", None)})
+                    idle_hb = time.time()
+                    print(time.strftime("%H:%M:%S"), "idle: no demo activity", flush=True)
+                save_state("console_agent_heartbeat.json", {"at": time.time(), "mode": "idle"})
+                time.sleep(IDLE_POLL_S)
+                continue
+            rows_seen = None
+            watcher_session(True)
             for c in sf.q(f"SELECT cmd_id, cmd, args FROM {CONSOLE_CMDS} WHERE runner = 'AGENT' AND status = 'PENDING' ORDER BY cmd_id"):
+                active_until = time.time() + ACTIVE_WINDOW_S
                 n = sf.q(f"UPDATE {CONSOLE_CMDS} SET status = 'RUNNING', started_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ "
                          "WHERE cmd_id = %s AND status = 'PENDING'", (c["CMD_ID"],))
                 print(time.strftime("%H:%M:%S"), "run", c["CMD"], c["CMD_ID"], flush=True)
@@ -1399,8 +1848,11 @@ def console_agent():
                 if r["CMD_ID"] not in hb_seen:
                     hb_seen.add(r["CMD_ID"])
                     threading.Thread(target=_kick_heartbeat, args=(r["CMD"], r["CMD_ID"]), daemon=True).start()
-            slow = time.time() - last_slow > 15
+            slow = time.time() - last_slow > 5  # links + hand-offs every 5 s (was 15): each approval shows sooner
+            if slow and _demo_busy():
+                active_until = max(active_until, time.time() + ACTIVE_WINDOW_S)
             f = refresh_console_facts(sf, slow)
+            f["agent_mode"] = ("active", None)
             set_facts(sf, f)
             if slow:
                 last_slow = time.time()
@@ -1533,7 +1985,11 @@ if __name__ == "__main__":
     if cmd == "remediate":
         sys.exit(remediate(*sys.argv[2:4]))
     if cmd == "fixit-pr":
-        sys.exit(fixit_pr(sys.argv[2]))
+        k = sys.argv[2] if len(sys.argv) > 2 else ""
+        if not re.fullmatch(r"COCD-\d+", k):  # 2026-12-20: `fixit-pr --help` opened PR #18 titled "(--help)"
+            print("usage: demo_ops.py fixit-pr COCD-<n>   (opens the one Fix-it PR for that Jira key; changes nothing otherwise)")
+            sys.exit(0 if k in ("-h", "--help") else 2)
+        sys.exit(fixit_pr(k))
     if cmd == "release":
         sys.exit(release(sys.argv[2]))
     if cmd == "replay":
@@ -1556,6 +2012,10 @@ if __name__ == "__main__":
         sys.exit(monitor_setup())
     if cmd == "decision":
         sys.exit(decision(sys.argv[2], " ".join(sys.argv[3:])))
+    if cmd == "ack-option":
+        if len(sys.argv) < 4:
+            print("usage: demo_ops.py ack-option <thread_ts> OPT-n"); sys.exit(2)
+        sys.exit(ack_option(sys.argv[2], sys.argv[3]))
     if cmd == "say":
         sys.exit(say(sys.argv[2], sys.argv[3], " ".join(sys.argv[4:])))
     sys.exit(__doc__)
