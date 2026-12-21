@@ -601,6 +601,25 @@ def reset(execute):
                 print(f"   still busy after 60s, continuing"); break
             time.sleep(5)
 
+    def brains():
+        # Fresh start for every GD_ bot chat that carries context (the UI's "Fresh start" = /chats/reset-brain-session):
+        # peer chats are reused run after run and grew past 150K tokens, which slows every turn (Jeevan 2026-12-21).
+        step("11. Fresh start for the demo bots' conversations")
+        with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=30) as r:
+            ss = [x for x in json.load(r)["sessions"] if x.get("personaId") in GD_BOTS and x.get("chatUri") and (x.get("projectionTokens") or 0) > 0]
+        chats = sorted({x["chatUri"] for x in ss})
+        print(f"   {len(chats)} conversations with context ({sum(x.get('projectionTokens') or 0 for x in ss) // 1000}K tokens)")
+        if not execute or not chats:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        def one(c):
+            return http("POST", SNOWBOTS + "/chats/reset-brain-session", body={"chatUri": c})[0] == 200
+        with ThreadPoolExecutor(8) as ex:
+            ok = sum(ex.map(one, chats))
+        print(f"   fresh start: {ok}/{len(chats)}")
+        if ok < len(chats):
+            raise SystemExit(f"{len(chats) - ok} conversations could not be reset")
+
     def sim():
         step("1. Simulation (GD_SIM_RESET)")
         fp_ok = "ord = 1)" in val("SELECT GET_DDL('VIEW', 'GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT')")
@@ -797,7 +816,7 @@ def reset(execute):
     # goal-watch baseline (goals) after the data reset, since it records the Day-0 numbers; verify last.
     groups = [[("quiesce", quiesce)],
               [("sim", sim), ("ops", ops), ("slack", slack_clear), ("jira", jira_clean), ("tasks", task_clean),
-               ("drive", drive_clean), ("watcher", watcher)],
+               ("drive", drive_clean), ("watcher", watcher), ("brains", brains)],
               [("v1.2", v12), ("goals", goals), ("console", console)]]
     if execute:  # nothing is touched if a service is unreachable: a half reset is worse than none
         report("quiesce", "running")  # first progress write at once, so the console shows the real stage from the start

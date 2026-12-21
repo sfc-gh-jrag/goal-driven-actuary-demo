@@ -449,7 +449,7 @@
     const sec = (Date.now() - resetAt) / 1000;
     // real progress from the reset itself (fact reset_progress); timed estimate only until the first report arrives
     let prog = null; try { prog = JSON.parse(F("reset_progress").value || "null"); } catch (e) {}
-    const ROWS = [["quiesce"], ["sim"], ["ops", "slack"], ["jira", "v1.2", "drive", "tasks"], ["goals", "watcher", "console"], ["verify"]];
+    const ROWS = [["quiesce"], ["sim"], ["ops", "slack"], ["jira", "v1.2", "drive", "tasks"], ["goals", "watcher", "console", "brains"], ["verify"]];
     // a finished report from the previous reset is stale while this one is still pending or running
     const live = S && S.commands.find(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS));
     if (prog && prog.verify && live) prog = null;
