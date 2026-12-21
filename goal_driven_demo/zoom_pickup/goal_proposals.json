@@ -1,6 +1,6 @@
 {
  "note": "Scene 0 goal proposals. The Chief of Staff posts one [Goal proposal] (G1 only; MLR-only demo, Jeevan 2026-12-18) after [Kickoff] (demo_ops.py goal-proposals) and creates the SnowBots goal only after the owner replies approve / adjust in that thread.",
- "source_meeting": "Q1 MA Pricing Review (meeting notes)",
+ "source_meeting": "Q1 MA Pricing Review (meeting transcript)",
  "goals": [
   {
    "key": "G1",
@@ -13,7 +13,7 @@
    "bots": "Data Quality & Lineage (feed checks, Jira incident), Fix-it Engineer (intake PR, apply after approval), Trend Analyst (drivers, options), Reserving (IBNR, MLR in $)",
    "next_step": "Priced options with MLR pts and $, nothing below 85%",
    "short": "MLR goal",
-   "slack": "From the Q1 MA Pricing Review: the Chief Actuary wants MA MLR held at *86-87%* through the 2027 bid (line 1) and never below the *85%* CMS floor (line 2).\nEvery option comes priced in MLR points and dollars (line 3), and nothing moves without your approval (line 4).",
+   "slack": "From the Q1 MA Pricing Review: the Chief Actuary wants MA MLR held at *86-87%* through the 2027 bid (line 4) and never below the *85%* CMS floor (line 6).\nEvery option comes priced in MLR points and dollars (line 8), and when MLR moves she wants to know whether it's a data problem or real cost, with nothing changing until she approves (line 10).",
    "headline": "Keep MA MLR in the 86-87% band"
   }
  ]

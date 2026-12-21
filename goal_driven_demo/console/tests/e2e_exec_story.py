@@ -1,0 +1,291 @@
+"""Two-part E2E through the deployed presenter console (Playwright + PAT header).
+
+  SF_TOKEN_FILE=/tmp/pat BASE=https://<console> python3 e2e_two_part.py
+
+Presses every console button in order and plays the humans: replies in Slack as the Slack app (the approvals
+watcher must run with GD_APPROVER=<app user> and a GD_TEST_NOTE) and accepts OPT-1 in Plan Operations
+(POST /api/actions/<id>/decision, the same call the UM Director's Accept button makes). Writes
+tests/evidence/e2e_report.md plus a screenshot after every step. Ends at the epilogue (does not reset).
+"""
+import json, os, sys, time
+from datetime import datetime, timezone
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ops"))
+import demo_ops as d  # noqa: E402
+
+# Live run: needs Snowy's go-ahead (cleared with Jeevan), and never runs while a reset is running.
+if "--i-have-approval" not in sys.argv:
+    raise SystemExit("refused: a live E2E run needs Snowy's go-ahead first; rerun with --i-have-approval once cleared")
+
+B = os.environ["BASE"].rstrip("/")
+T = open(os.environ["SF_TOKEN_FILE"]).read().strip()
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "evidence")
+os.makedirs(OUT, exist_ok=True)
+T0 = time.time()
+rows, fails = [], 0
+
+
+class StopRun(Exception):
+    pass
+
+
+def now():
+    return f"{int(time.time() - T0) // 60:02d}:{int(time.time() - T0) % 60:02d}"
+
+
+def rec(step, ok, detail, final=False):
+    global fails
+    rows.append((now(), step, "PASS" if ok else "FAIL", detail))
+    fails += not ok
+    print(rows[-1], flush=True)
+    if not ok and not final and "--keep-going" not in sys.argv:
+        raise StopRun(step)
+
+
+def st(pg):
+    """Demo state; retries a brief app error (e.g. a 502 Bad Gateway) instead of failing the run."""
+    for i in range(6):
+        r = pg.evaluate("fetch('/api/state',{cache:'no-store'}).then(async r=>({ok:r.ok, s:r.status, t:await r.text()}))")
+        if r["ok"]:
+            return json.loads(r["t"])
+        print(f"   app answered HTTP {r['s']} (retry {i + 1}/6)", flush=True)
+        time.sleep(5)
+    raise StopRun(f"app kept answering HTTP {r['s']}")
+
+
+def wait(pg, label, cond, timeout, every=10):
+    t, paused = time.time(), 0.0
+    while time.time() - t - paused < timeout:
+        s = st(pg)
+        try:
+            if cond(s):
+                return s, int(time.time() - t)
+        except Exception:
+            pass
+        time.sleep(every)
+        if ((s.get("facts") or {}).get("net_down") or {}).get("value"):
+            paused += every; print(f"   ({label}: connection lost, waiting it out)", flush=True)
+    return st(pg), None
+
+
+def stepdone(s, part, key):
+    return next(x for x in s["parts"][part]["steps"] if x["key"] == key)["state"] == "done"
+
+
+def press(pg, cmd, shot):
+    btn = pg.locator(f".act[data-cmd={cmd}]")
+    btn.wait_for(state="visible")
+    t = time.time()
+    while not btn.is_enabled() and time.time() - t < 60:
+        time.sleep(3)
+    ok = btn.is_enabled()
+    if ok:
+        btn.click()
+        if cmd == "reset":  # the app's own confirm dialog (it names any bot still mid-task)
+            pg.wait_for_selector("#ask:not([hidden])", timeout=5000)
+            print("   reset dialog:", pg.text_content("#ask-t"), flush=True)
+            pg.click("#ask-y")
+    pg.screenshot(path=f"{OUT}/{shot}.png")
+    return ok
+
+
+def mlr(s):
+    g = s["scorecard"][0]
+    return f"MLR {g['VALUE']:.2f}% {g['STATUS']}"
+
+
+def reply_all(prefix, text, done, must=None, timeout=300):
+    t0 = time.time()
+    while True:
+        n = _reply_once(prefix, text, done, must)
+        if n or time.time() - t0 > timeout:
+            return n
+        time.sleep(15)
+
+
+def _reply_once(prefix, text, done, must=None):
+    """Reply as the Slack app in every new thread of #demo-gd-approvals whose parent starts with prefix."""
+    n = 0
+    for m in d.since_marker(d.APPROVALS_CH):
+        if m.get("text", "").startswith(prefix) or (prefix in m.get("text", "")[:40]):
+            words = must if isinstance(must, (list, tuple)) else ([must] if must else [])
+            if m["ts"] in done or (words and not any(w in m.get("text", "").lower() for w in words)):
+                continue
+            r = d.slack("chat.postMessage", channel=d.APPROVALS_CH, thread_ts=m["ts"], text=text)
+            done.add(m["ts"]); n += r.get("ok", False)
+            break  # one approval per gate: the newest matching [Decision] only
+    return n
+
+
+
+def click(pg, sel):
+    btn = pg.locator(sel); btn.wait_for(state="visible", timeout=60000)
+    t = time.time()
+    # Scenario 2 opens only once Part 1 is complete (release, wrap-up, bots quiet): allow it time
+    while not btn.is_enabled() and time.time() - t < (900 if sel == "#b-spike" else 120):
+        time.sleep(2)
+    ok = btn.is_enabled()
+    if ok:
+        btn.click()
+        if sel == "#reset":  # the app's own confirm dialog (it names any bot still mid-task)
+            pg.wait_for_selector("#ask:not([hidden])", timeout=5000)
+            print("   reset dialog:", pg.text_content("#ask-t"), flush=True)
+            pg.click("#ask-y")
+    return ok
+
+
+def steps_done(pg, ol):
+    return pg.evaluate(f"[...document.querySelectorAll('{ol} li')].map(l=>l.className.includes('done'))")
+
+
+def offline(pg):
+    """The app says the laptop lost its connection: the clock stops while it is out (the bots resume afterwards)."""
+    try:
+        return "Connection lost" in (pg.text_content("#now") or "")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def wait_ui(pg, label, js, timeout, every=5):
+    t, paused = time.time(), 0.0
+    while time.time() - t - paused < timeout:
+        try:
+            if pg.evaluate(js):
+                return int(time.time() - t)
+        except Exception:
+            pass
+        time.sleep(every)
+        if offline(pg):
+            paused += every; print(f"   ({label}: connection lost, waiting it out)", flush=True)
+    return None
+
+
+stopped = False
+try:
+    with sync_playwright() as p:
+        br = p.chromium.launch()
+        ctx = br.new_context(viewport={"width": 1440, "height": 900}, extra_http_headers={"Authorization": f'Snowflake Token="{T}"'})
+        pg = ctx.new_page()
+        pg.on("dialog", lambda dlg: dlg.accept())
+        pg.goto(B + "/"); pg.wait_for_selector("#trn li", state="attached", timeout=180000)
+        rec("exec story loads (deployed SAR, /)", True, B)
+        s = st(pg); rec("laptop agent live", s["agent"]["alive"], f"heartbeat {s['agent']['age_s']}s")
+        done = set()
+
+        # App action 1: Reset
+        before = max((int(c["CMD_ID"]) for c in st(pg)["commands"]), default=0)  # only a reset newer than this counts
+        rec("press Reset", click(pg, "#reset"), "")
+        pg.wait_for_timeout(800); rec("reset progress panel shows at once", pg.is_visible("#veil"), pg.text_content("#now"))
+        mine = lambda s: next((c for c in s["commands"] if c["CMD"] == "reset" and int(c["CMD_ID"]) > before), None)
+        s, t = wait(pg, "reset", lambda s: (mine(s) or {}).get("STATUS") in ("DONE", "FAILED", "EXPIRED")
+                    and s["sim"]["CURRENT_SIM_DATE"] == "2027-01-05", 1800, 5)
+        res = mine(s) or {}
+        rec("reset done, Day 0", t is not None and "ALL PASS" in (res.get("RESULT") or ""), f"{t}s; {mlr(s)}")
+        tv = wait_ui(pg, "veil gone", "document.querySelector('#veil').hidden", 60, 2)
+        rec("reset panel clears when the reset really finishes", tv is not None, f"{tv}s after")
+        _LOCK = d.run_lock("E2E test e2e_exec_story.py")
+        done |= {m["ts"] for m in d.since_marker(d.APPROVALS_CH)}
+        pg.screenshot(path=f"{OUT}/x0_meeting.png")
+
+        # App action 2: hand the meeting to the Chief of Staff Bot
+        t0 = time.time(); rec("press 'become a goal-driven enterprise'", click(pg, "#go"), "")
+        pg.wait_for_selector("#s-goal.on", timeout=5000); rec("screen moves to the goal at once", True, f"{int((time.time()-t0)*1000)} ms")
+        t = wait_ui(pg, "proposal", "document.querySelectorAll('#f-goal li.done').length>=3 && !document.querySelector('#goalcard').hidden", 900)
+        rec("app shows: goal coined, Chief Actuary asked (real Slack post)", t is not None, f"{t}s")
+        pg.screenshot(path=f"{OUT}/x1_waiting_ca.png")
+        rec("status bar: waiting on the Chief Actuary", "Waiting on the Chief Actuary" in pg.text_content("#now"), pg.text_content("#now"))
+        n = reply_all(d.PROPOSAL_TAG, "approve", done)
+        t = wait_ui(pg, "Chief Actuary approval shown", "[...document.querySelectorAll('#f-goal li')][3].className.includes('done')", 120, 1)
+        rec("app shows the Chief Actuary's approval the moment it lands (before the bots act)", t is not None and t <= 20, f"{t}s after the Slack reply")
+        t = wait_ui(pg, "goal live", "document.querySelectorAll('#f-goal li.done').length==5", 900)
+        rec("app reflects the Chief Actuary's Slack approval: goal live", t is not None and n == 1, f"{n} reply, {t}s")
+        pg.click("#b-goal"); pg.wait_for_selector("#s-live.on"); pg.screenshot(path=f"{OUT}/x2_live.png")
+
+        # App action 3: Scenario 1
+        rec("press Scenario 1", click(pg, "#b-live"), "")
+        pg.wait_for_timeout(1500); pg.click("#steps button:nth-child(4)")
+        t = wait_ui(pg, "breach", "document.querySelector('#k-dup').className.includes('bad')", 300)
+        rec("app shows MLR out of band", t is not None, mlr(st(pg)))
+        t = wait_ui(pg, "dq ask", "document.querySelector('#f-dup li.wait')!==null", 1500)
+        rec("app shows: waiting on the Data Steward (real request posted)", t is not None, f"{t}s")
+        pg.screenshot(path=f"{OUT}/x3_waiting_steward.png")
+        rec("status bar: waiting on the Data Steward", "Waiting on the Data Steward" in pg.text_content("#now"), pg.text_content("#now"))
+        reply_all("[Decision]", "approve", done, must=d.DECISION_KINDS["cleanup"])
+        t = wait_ui(pg, "Data Steward approval shown", "[...document.querySelectorAll('#f-dup li')][3].className.includes('done')", 120, 1)
+        rec("app shows the Data Steward's approval the moment it lands (before the bots act)", t is not None and t <= 20, f"{t}s after the Slack reply")
+        t = wait_ui(pg, "cleaned", "steps=[...document.querySelectorAll('#f-dup li')];steps[4].className.includes('done')", 1200)
+        rec("app reflects the Data Steward's approval: data cleaned, back in band", t is not None, mlr(st(pg)))
+        t = wait_ui(pg, "pr", "[...document.querySelectorAll('#f-dup li')][5].className.includes('done')", 1500)
+        s = st(pg); pr = (s["facts"].get("pr") or {}).get("url")
+        rec("app shows the Fix-it Bot's code change, waiting on the code owner", t is not None, pr)
+        num = pr.rstrip("/").rsplit("/", 1)[-1]
+        rec("status bar: waiting on the code owner", "Waiting on the code owner" in pg.text_content("#now"), pg.text_content("#now"))
+        d.gh("pr", "review", num, "-R", d.GH_REPO, "--approve", "-b", "Code owner: guard and test reviewed. Approved.")
+        d.gh("pr", "merge", num, "-R", d.GH_REPO, "--merge")
+        rec("code owner approves + merges in GitHub (outside the app)", True, f"PR #{num}")
+        t = wait_ui(pg, "deployed", "[...document.querySelectorAll('#f-dup li')][7].className.includes('done')", 1800, 10)
+        rec("app reflects the merge and the automatic release to production", t is not None, f"{t}s; {(st(pg)['facts'].get('deploy_run') or {}).get('value')}")
+        pg.screenshot(path=f"{OUT}/x4_part1_done.png")
+
+        # App action 4: Scenario 2
+        pg.click("#steps button:nth-child(5)"); rec("press Scenario 2", click(pg, "#b-spike"), "")
+        t = wait_ui(pg, "spike", "document.querySelector('#k-spike').className.includes('bad')", 600)
+        rec("app shows MLR out of band again (clean data)", t is not None, mlr(st(pg)))
+        t = wait_ui(pg, "ca ask", "document.querySelector('#f-spike li.wait')!==null", 1800)
+        rec("app shows: options priced, waiting on the Chief Actuary", t is not None, f"{t}s")
+        pg.screenshot(path=f"{OUT}/x5_waiting_ca_option.png")
+        rec("status bar: waiting on the Chief Actuary (options)", "Waiting on the Chief Actuary" in pg.text_content("#now"), pg.text_content("#now"))
+        reply_all("[Decision]", "approve OPT-1", done, must=d.DECISION_KINDS["options"])
+        t = wait_ui(pg, "Chief Actuary (options) approval shown", "[...document.querySelectorAll('#f-spike li')][3].className.includes('done')", 120, 1)
+        rec("app shows the Chief Actuary (options)'s approval the moment it lands (before the bots act)", t is not None and t <= 20, f"{t}s after the Slack reply")
+        t = wait_ui(pg, "um ask", "[...document.querySelectorAll('#f-spike li')][4].className.includes('done')", 1200)
+        rec("app reflects the Chief Actuary's approval: handed to the UM team", t is not None, f"{t}s")
+        tw = wait_ui(pg, "um wait", "document.querySelector('#now').textContent.includes('Waiting on the UM Director')", 120, 3)
+        rec("status bar: waiting on the UM Director", tw is not None, pg.text_content("#now"))
+        _, acts = d.app("GET", "/api/actions")
+        a = next((x for x in (acts or []) if x.get("option_id") == "OPT-1"), None) or {"action_id": "none"}
+        c, _ = d.app("POST", f"/api/actions/{a['action_id']}/decision", {"decision": "ACCEPTED", "note": "UM Director: accept, home infusion network from 2/1"})
+        rec("UM Director accepts in the UM application (outside the app)", c == 200, f"{a['action_id']} HTTP {c}")
+        t = wait_ui(pg, "monitored", "[...document.querySelectorAll('#f-spike li')][6].className.includes('done')", 1500)
+        rec("app reflects the UM accept: policy active + monitoring", t is not None, f"{t}s")
+        t = wait_ui(pg, "epilogue", "[...document.querySelectorAll('#f-spike li')][7].className.includes('done')", 600)
+        sc = st(pg)["scorecard"][0]
+        rec("simulated epilogue runs on its own: back in band", t is not None and 86 <= float(sc["VALUE"]) <= 87, mlr(st(pg)))
+        pg.screenshot(path=f"{OUT}/x6_part2_done.png")
+        rec("status bar: back in the band, with MLR close by close", "Back in the band" in pg.text_content("#now") and "→" in pg.text_content("#now"), pg.text_content("#now"))
+        rec("no app approve buttons exist", pg.evaluate("![...document.querySelectorAll('button')].some(b=>/approves?/i.test(b.textContent)&&b.offsetParent)"), "")
+        br.close()
+except StopRun as e:
+    stopped = True
+    print(f"stopped at first failure: {e}", flush=True)
+
+if not stopped:
+    top = [m for m in d.since_marker(d.APPROVALS_CH) if "[Decision]" in m.get("text", "") and m.get("thread_ts", m["ts"]) == m["ts"]]
+    kinds = {k: [m["ts"] for m in top if any(w in m["text"].lower() for w in ws)] for k, ws in d.DECISION_KINDS.items()}
+    rec("one cleanup and one options request in Slack", all(len(v) == 1 for v in kinds.values()), str(kinds), final=True)
+    # what an exec reads in Slack must be consistent: one "Done" per approval thread, and every $ figure a real option's
+    import re as _re
+    bot_uid = d.slack_cfg()["botUserId"]
+    real = [float(r["M"]) for r in d.sq(f"SELECT ROUND(annual_savings_usd / 1e6, 1) m FROM {d.CORE}.GD_OPTIONS")]
+    dones, bad = {}, []
+    for ts in sum(kinds.values(), []):
+        reps = [m for m in d.thread_replies(d.APPROVALS_CH, ts) if m["ts"] != ts and (m.get("user") == bot_uid or m.get("bot_id"))]
+        dones[ts] = sum((m.get("text") or "").lstrip("[CoS] ").lower().startswith("done") for m in reps)
+        for m in reps:
+            for a in _re.findall(r"\$\s?(\d+(?:\.\d+)?)\s?M\b", m.get("text") or ""):
+                if not any(abs(float(a) - r) <= max(0.6, 0.05 * r) for r in real):
+                    bad.append(f"${a}M in {m['ts']}")
+    rec("Slack: at most one 'Done' per approval thread", all(v <= 1 for v in dones.values()), str(dones), final=True)
+    rec("Slack: every $ figure in the approval threads is a real option's", not bad, ", ".join(bad) or "all match GD_OPTIONS", final=True)
+    runs = d.gh_json("run", "list", "-R", d.GH_REPO, "--workflow", "fixit_open_pr.yml", "-L", "5", "--json", "conclusion,createdAt")
+    mine = [r for r in runs if r["createdAt"] >= datetime.fromtimestamp(T0, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")]
+    rec("GitHub: one green Fix-it run, no red X", len(mine) >= 1 and all(r["conclusion"] == "success" for r in mine), str([r["conclusion"] for r in mine]), final=True)
+
+with open(f"{OUT}/e2e_exec_report.md", "w") as f:
+    f.write(f"# Exec story E2E\n\n{datetime.now(timezone.utc):%Y-%m-%d %H:%M}Z, {B}\n\n| t | Step | Result | Detail |\n|---|---|---|---|\n")
+    for r in rows:
+        f.write("| " + " | ".join(str(x).replace("|", "/") for x in r) + " |\n")
+    f.write(f"\n{'ALL PASS' if not fails else f'{fails} FAIL'}\n")
+print("ALL PASS" if not fails else f"{fails} FAILED")
+sys.exit(1 if fails else 0)

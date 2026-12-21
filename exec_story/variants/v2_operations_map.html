@@ -1,0 +1,214 @@
+<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goal-Driven Enterprise · Live operations map</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--ink:#0f1b2d;--mut:#5b6b80;--line:#dfe6ef;--edge:#c9d4e2;--acc:#29b5e8;--acc2:#11567f;--ok:#1f9d55;--bad:#d64545;--amb:#e8a317;--sh:0 8px 28px rgba(16,40,70,.08);--node:#fff}
+[data-theme=dark]{--bg:#0b111b;--card:#131d2c;--ink:#eaf1fb;--mut:#9fb0c6;--line:#24324a;--edge:#2c3d58;--node:#18253a;--sh:0 8px 28px rgba(0,0,0,.4)}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:10px 22px;border-bottom:1px solid var(--line);background:var(--card)}
+header img{width:28px;height:28px}header b{font-size:16px}.sub{color:var(--mut);font-size:12.5px}
+.steps{display:flex;gap:6px;margin-left:auto}
+.steps button,.tb{border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer}
+.steps button.on{background:var(--acc2);border-color:var(--acc2);color:#fff}.steps button.done{color:var(--ok);border-color:var(--ok)}
+.tb{color:var(--ink);border-radius:8px}
+main{flex:1;min-height:0;position:relative}
+.scr{position:absolute;inset:0;display:none}.scr.on{display:grid}
+.kick{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc2);font-weight:700}[data-theme=dark] .kick{color:var(--acc)}
+h1{font-size:clamp(26px,3vw,40px);line-height:1.1;margin:2px 0 4px;letter-spacing:-.02em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh)}
+#s0{grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:14px 20px;padding:18px 26px}
+#s0 .hd{grid-column:1/-1}.lede{color:var(--mut);margin:0}
+.vid{padding:10px;min-height:0;display:flex}.vid video{width:100%;height:100%;object-fit:contain;border-radius:10px;background:#000}
+.trn{padding:12px 14px;display:flex;flex-direction:column;min-height:0}
+.trn h3{margin:0 0 6px;font-size:13px;color:var(--mut)}
+.trn ol{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+.trn li{display:grid;grid-template-columns:40px 1fr;gap:6px;padding:6px 8px;border-radius:8px;cursor:pointer;color:var(--mut);font-size:13.5px}
+.trn li:hover{background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.trn li .ts{font-size:11.5px;font-variant-numeric:tabular-nums;padding-top:2px}.trn li b{color:var(--ink);font-size:12.5px;display:block}
+.trn li.now{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--ink)}
+.trn li.key b::after{content:" goal-setting";font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc2);margin-left:5px}[data-theme=dark] .trn li.key b::after{color:var(--acc)}
+.cta{grid-column:1/-1;display:flex;justify-content:center}
+.big{border:0;border-radius:14px;padding:14px 26px;font:inherit;font-size:17px;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--acc2),var(--acc));cursor:pointer;box-shadow:var(--sh)}
+.big:active,.gate:active{transform:scale(.97)}
+#s1{grid-template-columns:minmax(0,1fr) 380px;gap:16px;padding:14px 20px}
+.mapw{position:relative;min-height:0;padding:6px}
+#map{width:100%;height:100%;display:block}
+.edge{stroke:var(--edge);stroke-width:1.6;fill:none;transition:stroke .3s}
+.edge.hot{stroke:var(--acc);stroke-width:2.6}
+.nd circle.ring{fill:var(--node);stroke:var(--edge);stroke-width:2;transition:all .3s}
+.nd text{fill:var(--ink);font-size:13px;text-anchor:middle;font-weight:600}
+.nd text.r{fill:var(--mut);font-size:11px;font-weight:500}
+.nd.act circle.ring{stroke:var(--acc);stroke-width:3.5;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--acc) 70%,transparent))}
+.nd.gt circle.ring{stroke:var(--amb);stroke-width:4;animation:pg 1.2s infinite}
+@keyframes pg{50%{filter:drop-shadow(0 0 14px var(--amb))}}
+.nd.sys{cursor:pointer}.nd.sys:hover circle.ring{stroke:var(--acc2)}
+.nd.gt{cursor:pointer}
+.zone{font-size:11px;letter-spacing:.14em;fill:var(--mut);text-transform:uppercase;font-weight:700}
+.pulse{fill:var(--acc);filter:drop-shadow(0 0 6px var(--acc))}
+.side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.nar{padding:16px 18px}.nar h2{margin:2px 0 8px;font-size:21px;line-height:1.2}.nar p{margin:0;font-size:15.5px;min-height:3em}
+.gauge{padding:14px 18px}.gv{display:flex;justify-content:space-between;align-items:baseline}
+.gv b{font-size:34px;font-variant-numeric:tabular-nums;transition:color .3s}.gv span{color:var(--mut);font-size:12.5px}
+.bar{position:relative;height:16px;border-radius:8px;background:color-mix(in srgb,var(--mut) 15%,transparent);margin:10px 0 4px}
+.bd{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ok) 35%,transparent);border-radius:3px}
+.fl{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--bad)}
+.mk{position:absolute;top:-6px;width:4px;height:28px;margin-left:-2px;border-radius:2px;background:var(--ink);transition:left .8s cubic-bezier(.3,.9,.3,1)}
+.ax{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
+.gate{width:100%;border:0;border-radius:12px;padding:13px 16px;font:inherit;font-size:15.5px;font-weight:700;color:#3b2600;background:var(--amb);cursor:pointer;display:none}
+.gate.on{display:block;animation:pg 1.2s infinite}
+.log{padding:10px 14px;flex:1;min-height:0;overflow:auto;font-size:13px}
+.log h3{margin:0 0 6px;font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+.log div{padding:4px 0;border-bottom:1px dashed var(--line);display:flex;gap:8px}.log i{font-style:normal;width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:var(--acc)}
+.log i.h{background:var(--amb)}.log i.s{background:var(--mut)}
+.ctl{display:flex;gap:8px}.ctl button{flex:1}
+.ov{position:absolute;left:18px;top:14px;max-width:440px;padding:14px 16px;display:none;font-size:14px}
+.ov.on{display:block;animation:fi .35s}@keyframes fi{from{opacity:0;transform:translateY(6px)}}
+.ov h4{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--acc2)}[data-theme=dark] .ov h4{color:var(--acc)}
+.ov ul{margin:0;padding-left:18px}.ov table{border-collapse:collapse;width:100%;font-size:13px}.ov td{padding:4px 6px;border-bottom:1px solid var(--line)}
+.ov tr.best td{font-weight:700;color:var(--ok)}.ov tr.no td{color:var(--bad);text-decoration:line-through}.ov tr.no td:last-child{text-decoration:none}
+.foot{position:absolute;right:14px;bottom:8px;font-size:11px;color:var(--mut)}
+</style></head><body>
+<header><img src="snowflake.png" alt="Snowflake"><div><b>The Goal-Driven Enterprise</b><div class="sub">Healthcare payer · illustrative story, synthetic data</div></div>
+<nav class="steps" id="steps"></nav><button class="tb" id="theme">Dark mode</button></header>
+<main>
+<section class="scr on" id="s0">
+ <div class="hd"><div class="kick">1 · The meeting</div><h1>Decisions are born from discussions.</h1><p class="lede">Four leaders, 54 seconds, one priority. Click any line to jump there.</p></div>
+ <div class="card vid"><video id="vid" src="meeting_recording.mp4" poster="poster.jpg" controls playsinline></video></div>
+ <div class="card trn"><h3>Live transcript</h3><ol id="tl"></ol></div>
+ <div class="cta"><button class="big" id="go">What happens when we become a goal-driven enterprise? →</button></div>
+</section>
+<section class="scr" id="s1">
+ <div class="card mapw"><svg id="map" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid meet"></svg>
+  <div class="card ov" id="ov"></div><div class="foot">Click a tool to open it · illustrative story, synthetic data</div></div>
+ <aside class="side">
+  <div class="card nar"><div class="kick" id="bk"></div><h2 id="bt"></h2><p id="bn"></p></div>
+  <div class="card gauge"><div class="gv"><span>Medicare Advantage MLR</span><span id="gs"></span></div><div class="gv"><b id="gval">—</b><span>band 86–87% · floor 85%</span></div>
+   <div class="bar"><div class="bd" style="left:33.33%;width:16.67%"></div><div class="fl" style="left:16.67%"></div><div class="mk" id="mk" style="left:46.7%"></div></div>
+   <div class="ax"><span>84%</span><span>85</span><span>86</span><span>87</span><span>88</span><span>89</span><span>90%</span></div></div>
+  <button class="gate" id="gate"></button>
+  <div class="card log"><h3>What has happened</h3><div id="lg" style="display:block;border:0"></div></div>
+  <div class="ctl"><button class="tb" id="back">← Back</button><button class="tb" id="next">Next beat →</button></div>
+ </aside>
+</section>
+</main>
+<script>
+const T=[{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "start": 9.78, "end": 15.73}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74}, {"who": "me", "line": "Who keeps watch between our reviews?", "start": 38.19, "end": 40.6}, {"who": "ca", "line": "Our Chief of Staff agent. It watches MLR, routes the work to the right team, and checks with us in Slack. Nothing moves without our approval.", "start": 41.05, "end": 49.48}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.93, "end": 52.37}];const KEY=[0,3,5,7,9];
+const WHO={ca:"Elena Brooks · Chief Actuary",cfo:"Marcus Hale · CFO",vp:"Raj Patel · VP MA Pricing",me:"Priya Nair · Head of Med Econ"};
+const $=s=>document.querySelector(s);
+const L={slackA:"https://snowflake.slack.com/archives/C0CSRM35MSB",slackO:"https://snowflake.slack.com/archives/C0CSRM36PK9",jira:"https://snowflakecomputing.atlassian.net/browse/COCD-8",gh:"https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls",ci:"https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions",sf:"https://ymb40475.snowflakecomputing.com/",um:"https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/"};
+// nodes: id,x,y,label,role,kind,badge,color,link
+const N=[
+["meet",110,440,"Leadership meeting","Elena, Marcus, Raj, Priya","src","M","#6b7a90"],
+["ca",110,120,"Elena Brooks","Chief Actuary","hum","EB","#b7791f"],
+["stew",110,280,"Data Steward","Claims data","hum","DS","#b7791f"],
+["own",360,660,"Code owner","Engineering","hum","CO","#b7791f"],
+["umd",840,660,"UM Director","Utilization mgmt","hum","UM","#b7791f"],
+["cos",590,420,"Chief of Staff agent","Holds the goal","agent","CoS","#11567f"],
+["dq",330,180,"Data Quality","Agent","agent","DQ","#1d7fb8"],
+["tr",500,160,"Trend Analyst","Agent","agent","TA","#1d7fb8"],
+["rs",680,160,"Reserving","Agent","agent","RS","#1d7fb8"],
+["fo",850,180,"FinOps","Agent","agent","FO","#1d7fb8"],
+["fx",380,330,"Fix-it Engineer","Agent","agent","FX","#1d7fb8"],
+["slack",1090,110,"Slack","Approvals","sys","S","#6e3b8f",L.slackA],
+["jira",1090,250,"Jira","Incidents","sys","J","#2f6fd6",L.jira],
+["gh",1090,390,"GitHub","Pull requests","sys","GH","#333c48",L.gh],
+["ci",1090,530,"CI/CD","Deploys","sys","CI","#2e8a57",L.ci],
+["sf",590,570,"Snowflake","MLR, claims, models","sys","",null,L.sf],
+["um",840,440,"UM application","Policies","sys","UA","#c0503a",L.um]];
+const NI={};N.forEach(n=>NI[n[0]]=n);
+const E=[["meet","cos"],["ca","slack",[600,-70]],["cos","slack"],["cos","dq"],["cos","tr"],["cos","rs"],["cos","fo"],["cos","fx"],["cos","sf"],["cos","jira"],["dq","sf"],["stew","slack",[600,-5]],["fx","gh"],["own","gh",[760,740]],["gh","ci"],["ci","sf"],["tr","sf"],["rs","sf"],["cos","um"],["umd","um"],["um","sf"]];
+// beats (map). step: n=narr, p=pulses, a=active, m=mlr, g=gate{label,node}, ov=overlay html, log text
+const OPT=`<h4>Options, priced in MLR points and dollars</h4><table>
+<tr class="best"><td>Steer infusions to lower-cost sites</td><td>−2.4 pts</td><td>86.5%</td><td>~$14M</td></tr>
+<tr><td>Prior authorization on the infusion codes</td><td>−1.1 pts</td><td>87.6%</td><td>~$6M</td></tr>
+<tr><td>Renegotiate the provider rate</td><td>−0.8 pts</td><td>87.9%</td><td>~$5M</td></tr>
+<tr class="no"><td>Broad benefit cut</td><td>−4.1 pts</td><td>84.6%</td><td>refused: below 85%</td></tr></table>`;
+const GOAL=`<h4>The goal, in one line</h4><ul><li>Keep MA MLR between <b>86% and 87%</b></li><li>Never below the <b>85% CMS floor</b></li><li>Every option priced in MLR points and dollars</li><li>Nothing changes without approval in Slack</li></ul>`;
+const B=[
+{k:"2 · The goal",t:"The agent turns talk into one goal",s:[
+ {n:"The Chief of Staff agent reads the meeting transcript.",p:[["meet","cos"]],a:["meet","cos"],log:"Transcript read"},
+ {n:"It coins one goal from the Chief Actuary's words.",a:["cos"],ov:GOAL,log:"Goal drafted"},
+ {n:"It sends the goal to Slack for the Chief Actuary to approve.",p:[["cos","slack"]],a:["cos","slack"],ov:GOAL,log:"Goal sent to Slack"},
+ {n:"Elena reviews the goal in Slack. Nothing goes live until she says yes.",g:["Chief Actuary approves the goal in Slack","ca"],a:["slack"],ov:GOAL},
+ {n:"Approved. The goal is now the team's standing order.",p:[["ca","slack"]],a:["ca","slack"],ov:GOAL,log:"Chief Actuary approved the goal",h:1}]},
+{k:"3 · Goal live",t:"The agent team lights up",s:[
+ {n:"The Chief of Staff brings in its specialists: data quality, trend, reserving, FinOps and a fix-it engineer.",p:[["cos","dq"],["cos","tr"],["cos","rs"],["cos","fo"],["cos","fx"]],a:["cos","dq","tr","rs","fo","fx"],log:"Agent team assembled"},
+ {n:"It watches MLR in Snowflake every day. Today: 86.8%, inside the band.",p:[["cos","sf"]],a:["cos","sf"],m:86.8,log:"MLR 86.8%, in band"}]},
+{k:"4 · Surprise 1",t:"A claims file arrives twice",s:[
+ {n:"A vendor resends a claims file. 1,842 claims are counted twice, and MLR jumps to 88.4%.",p:[["sf","cos"]],a:["sf","cos"],m:88.4,log:"MLR 88.4%: out of band"},
+ {n:"The agent sees it isn't real cost. It routes the problem to Data Quality.",p:[["cos","dq"]],a:["cos","dq"],m:88.4,log:"Routed to Data Quality"},
+ {n:"Data Quality confirms the duplicates and opens an incident in Jira.",p:[["dq","sf"],["dq","cos"],["cos","jira"]],a:["dq","jira"],m:88.4,log:"Incident opened in Jira"},
+ {n:"It asks the Data Steward in Slack to approve the cleanup.",p:[["cos","slack"]],a:["slack"],m:88.4,g:["Data Steward approves the cleanup","stew"]},
+ {n:"Duplicates removed. MLR is back to 86.8%.",p:[["stew","slack"],["dq","sf"]],a:["dq","sf"],m:86.8,log:"Data Steward approved; MLR 86.8%",h:1},
+ {n:"So it can't happen again, the Fix-it Engineer opens a pull request on GitHub.",p:[["cos","fx"],["fx","gh"]],a:["fx","gh"],m:86.8,log:"Pull request opened"},
+ {n:"The code owner reviews the change.",a:["gh"],m:86.8,g:["Code owner approves the pull request","own"]},
+ {n:"Approved. CI/CD deploys the fix into Snowflake.",p:[["own","gh"],["gh","ci"],["ci","sf"]],a:["gh","ci","sf"],m:86.8,log:"Code owner approved; fix deployed",h:1}]},
+{k:"5 · Surprise 2",t:"A real cost trend",s:[
+ {n:"February close, clean data: outpatient infusion claims at one provider are up 27%. MLR 88.7%.",p:[["sf","cos"]],a:["sf","cos"],m:88.7,log:"MLR 88.7%: infusion trend +27%"},
+ {n:"Trend Analyst and Reserving confirm it is real and price four options.",p:[["cos","tr"],["cos","rs"],["tr","sf"],["rs","sf"]],a:["tr","rs"],m:88.7,log:"Four options priced"},
+ {n:"Best: steer infusions to lower-cost sites, about 2.4 points, landing at 86.5%. One option would break the 85% floor, so it is refused.",a:["cos"],m:88.7,ov:OPT,log:"Floor-breaking option refused"},
+ {n:"FinOps confirms the agents' own run cost stays tiny. The recommendation goes to Slack.",p:[["cos","fo"],["cos","slack"]],a:["fo","slack"],m:88.7,ov:OPT},
+ {n:"Elena decides. The choice stays with the leader.",a:["slack"],m:88.7,ov:OPT,g:["Chief Actuary approves the site-of-care option","ca"]},
+ {n:"The agent files the policy where the work really lives: the UM application.",p:[["ca","slack"],["cos","um"]],a:["cos","um"],m:88.7,log:"Chief Actuary approved; policy filed in UM app",h:1},
+ {n:"The UM Director reviews the new site-of-care policy.",a:["um"],m:88.7,g:["UM Director accepts the policy","umd"]},
+ {n:"Policy active. Monitoring checks savings against a 40/75/90% ramp every close.",p:[["umd","um"],["um","sf"]],a:["um","sf"],m:88.7,log:"UM Director accepted; policy active",h:1},
+ {n:"Three closes later (simulated): MLR 87.0%, back in the band.",p:[["sf","cos"]],a:["sf","cos"],m:87.0,log:"MLR 87.0%: in band"}]},
+{k:"6 · The loop",t:"Goal → watch → route → approve → fix",s:[
+ {n:"People set the goal and make every call. Agents watch, route and do the work in the real tools. That loop never sleeps.",a:N.map(n=>n[0]),m:87.0,ov:`<h4>The loop</h4><ul><li><b>Talk</b> becomes one clear goal</li><li><b>Agents</b> watch it every day</li><li><b>Surprises</b> are routed to the right specialist</li><li><b>Humans</b> approve in Slack, Jira and GitHub</li><li><b>Fixes</b> land in the systems where work happens</li></ul>`,log:"Loop complete"}]}];
+const ST={scr:0,beat:0,pos:B.map(()=>0)}; // pos = steps completed shown index
+// ---- svg
+const svg=$("#map"),NS="http://www.w3.org/2000/svg";
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e};
+[["People",110,40],["Agent team",590,96],["Tools",1090,40]].forEach(z=>el("text",{x:z[1],y:z[2],class:"zone","text-anchor":"middle"}).textContent=z[0]);
+const EG={};E.forEach(([a,b,c])=>{const A=NI[a],Bn=NI[b];const d=c?`M${A[1]},${A[2]} Q${c[0]},${c[1]} ${Bn[1]},${Bn[2]}`:`M${A[1]},${A[2]} L${Bn[1]},${Bn[2]}`;const e=el("path",{d,class:"edge"});e._a=a;EG[a+"|"+b]=EG[b+"|"+a]=e});
+const pl=el("g",{});
+const NG={};N.forEach(n=>{const [id,x,y,lab,role,kind,bd,col,link]=n;const r=id=="cos"?48:36;
+ const g=el("g",{class:"nd "+kind,transform:`translate(${x},${y})`,"data-id":id});NG[id]=g;
+ el("circle",{r,class:"ring"},g);
+ if(id=="sf")el("image",{href:"snowflake.png",x:-22,y:-22,width:44,height:44},g);
+ else{el("circle",{r:r-9,fill:col},g);const t=el("text",{y:5,style:`fill:#fff;font-size:${bd.length>2?14:16}px;font-weight:800`},g);t.textContent=bd}
+ el("text",{y:r+18},g).textContent=lab;el("text",{y:r+33,class:"r"},g).textContent=role;
+ if(link){g.addEventListener("click",()=>window.open(link,"_blank","noopener"));el("title",{},g).textContent="Open "+lab}
+ g.addEventListener("click",()=>{const s=cur();if(s&&s.g&&s.g[1]==id)pressGate()});});
+function pulse(a,b){const P=EG[a+"|"+b],len=P.getTotalLength(),rev=P._a!=a;const c=el("circle",{r:7,class:"pulse"},pl);const t0=performance.now(),D=900;
+ (function f(t){const k=Math.min(1,(t-t0)/D),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;const q=P.getPointAtLength(len*(rev?1-e:e));c.setAttribute("cx",q.x);c.setAttribute("cy",q.y);if(k<1)requestAnimationFrame(f);else c.remove()})(t0)}
+// ---- render
+const cur=()=>B[ST.beat].s[ST.pos[ST.beat]];
+let timer=null;
+function mlrAt(){let m=null;for(let b=0;b<=ST.beat;b++){const lim=b<ST.beat?B[b].s.length-1:ST.pos[b];for(let i=0;i<=lim;i++)if(B[b].s[i].m!=null)m=B[b].s[i].m}return m}
+function render(anim){
+ document.querySelectorAll(".scr").forEach((s,i)=>s.classList.toggle("on",i==ST.scr));
+ const sb=$("#steps").children;for(let i=0;i<sb.length;i++){const bi=i-1;sb[i].classList.toggle("on",(ST.scr==0&&i==0)||(ST.scr==1&&bi==ST.beat));sb[i].classList.toggle("done",i==0?ST.scr==1||ST.pos[0]>0:ST.pos[bi]>=B[bi].s.length-1&&!(ST.scr==1&&bi==ST.beat))}
+ if(ST.scr==0)return;
+ const bt=B[ST.beat],s=cur();$("#bk").textContent=bt.k;$("#bt").textContent=bt.t;$("#bn").textContent=s.n;
+ const act=new Set(s.a||[]);N.forEach(n=>{NG[n[0]].classList.toggle("act",act.has(n[0]));NG[n[0]].classList.toggle("gt",!!(s.g&&s.g[1]==n[0]))});
+ Object.values(EG).forEach(e=>e.classList.remove("hot"));(s.p||[]).forEach(([a,b])=>{EG[a+"|"+b].classList.add("hot");if(anim)pulse(a,b)});
+ const m=mlrAt();$("#gval").textContent=m==null?"—":m.toFixed(1)+"%";
+ $("#gval").style.color=m==null?"":(m>=86&&m<=87?"var(--ok)":m<85?"var(--bad)":"var(--amb)");
+ $("#gs").textContent=m==null?"not yet watched":(m>=86&&m<=87?"in band":"out of band");
+ $("#mk").style.left=(m==null?50:Math.max(0,Math.min(100,(m-84)/6*100)))+"%";
+ const g=$("#gate");g.classList.toggle("on",!!s.g);g.textContent=s.g?s.g[0]+" ✓":"";
+ const ov=$("#ov");ov.classList.toggle("on",!!s.ov);if(s.ov)ov.innerHTML=s.ov;
+ const lg=[];for(let b=0;b<=ST.beat;b++){const lim=b<ST.beat?B[b].s.length-1:ST.pos[b];for(let i=0;i<=lim;i++){const x=B[b].s[i];if(x.log)lg.push(`<div><i class="${x.h?"h":x.g?"h":""}"></i><span>${x.log}</span></div>`)}}
+ $("#lg").innerHTML=lg.reverse().join("");
+ $("#next").textContent=ST.beat==B.length-1?"Back to the meeting ↺":"Next beat →";
+ schedule();}
+function schedule(){clearTimeout(timer);if(ST.scr!=1)return;const s=cur();if(s.g)return;
+ if(ST.pos[ST.beat]<B[ST.beat].s.length-1)timer=setTimeout(()=>{ST.pos[ST.beat]++;render(true)},1200)}
+function pressGate(){const s=cur();if(!s||!s.g)return;$("#gate").classList.remove("on");ST.pos[ST.beat]++;render(true)}
+function goBeat(i){clearTimeout(timer);if(i<0){ST.scr=0;render();return}ST.scr=1;ST.beat=i;$("#vid").pause();render(true)}
+$("#gate").addEventListener("click",pressGate);
+$("#next").addEventListener("click",()=>ST.beat==B.length-1?goBeat(-1):goBeat(ST.beat+1));
+$("#back").addEventListener("click",()=>goBeat(ST.beat-1));
+$("#go").addEventListener("click",()=>goBeat(ST.beat));
+["1 Meeting","2 Goal","3 Live","4 Surprise 1","5 Surprise 2","6 Loop"].forEach((t,i)=>{const b=document.createElement("button");b.textContent=t;b.addEventListener("click",()=>goBeat(i-1));$("#steps").appendChild(b)});
+$("#theme").addEventListener("click",()=>{const d=document.documentElement.dataset.theme=="dark";document.documentElement.dataset.theme=d?"light":"dark";$("#theme").textContent=d?"Dark mode":"Light mode"});
+// transcript
+const fmt=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`;
+T.forEach((r,i)=>{const li=document.createElement("li");if(KEY.includes(i))li.classList.add("key");li.innerHTML=`<span class="ts">${fmt(r.start)}</span><span><b>${WHO[r.who]}</b>${r.line}</span>`;
+ li.addEventListener("click",()=>{const v=$("#vid");v.currentTime=r.start+.01;v.play().catch(()=>{});mark(i)});$("#tl").appendChild(li)});
+function mark(i){[...$("#tl").children].forEach((l,j)=>l.classList.toggle("now",j==i));const l=$("#tl").children[i];if(l)l.scrollIntoView({block:"nearest"})}
+$("#vid").addEventListener("timeupdate",e=>{const t=e.target.currentTime;let k=-1;T.forEach((r,i)=>{if(t>=r.start-.2)k=i});mark(k)});
+document.addEventListener("keydown",e=>{if(e.key=="ArrowRight"&&ST.scr==1){const s=cur();if(s.g)pressGate()}});
+render();
+</script></body></html>

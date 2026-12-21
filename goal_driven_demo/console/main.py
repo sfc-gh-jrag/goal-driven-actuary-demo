@@ -9,8 +9,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import snowflake.connector
@@ -26,6 +28,7 @@ WH = "GOAL_DRIVEN_DEMO_WH"
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
 STALE_AGENT_S = 45
+STALE_IDLE_AGENT_S = 25 * 60
 
 # cmd -> (runner, SQL or None). AGENT commands are executed by demo_ops.py console-agent on the laptop.
 COMMANDS = {
@@ -37,30 +40,36 @@ COMMANDS = {
     "reset": ("AGENT", None),
 }
 
-_lock = threading.Lock()
-_conn = None
+# A small pool of owner's-rights sessions: queries run side by side instead of queueing on one shared connection
+# (one connection behind a lock made /api/state queue up and time out with two screens polling, 2026-12-20).
+POOL_SIZE = 6
+_pool: "queue.Queue" = queue.Queue()
+for _ in range(POOL_SIZE):
+    _pool.put(None)  # sessions open lazily
 
 
 def q(sql: str, params=None) -> list[dict]:
     """Owner's rights: the console reads and drives demo state, the same for every presenter."""
-    global _conn
-    with _lock:
+    conn = _pool.get()
+    try:
         for attempt in (1, 2):
             try:
-                if _conn is None or _conn.is_closed():
-                    _conn = owner_connection()
-                    _conn.cursor().execute(f"USE WAREHOUSE {WH}")
-                with _conn.cursor(snowflake.connector.DictCursor) as cur:
+                if conn is None or conn.is_closed():
+                    conn = owner_connection()
+                    conn.cursor().execute(f"USE WAREHOUSE {WH}")
+                with conn.cursor(snowflake.connector.DictCursor) as cur:
                     cur.execute(sql, params)
                     return cur.fetchall() if cur.description else []
             except snowflake.connector.errors.ProgrammingError:
                 raise
             except Exception:
                 log.exception("snowflake error (attempt %s)", attempt)
-                _conn = None
+                conn = None
                 if attempt == 2:
                     raise
-    return []
+        return []
+    finally:
+        _pool.put(conn)
 
 
 def facts() -> dict:
@@ -126,7 +135,10 @@ def compute(sc, ev, f, pipe, cmds):
         "play_meeting": goals_live < 1,
         "feed_resend": goals_live >= 1 and (not resend or pr_merged),
         "merge_pr": bool(f.get("pr")) and not pr_merged,
-        "feb_close": p1_met and "FEB_CLOSE" not in types,
+        # Scenario 2 only once Part 1 is fully complete (Jeevan 2026-12-20): in band, the fix in production, the Chief of
+        # Staff Bot's Part 1 wrap-up posted, and no demo bot still mid-task
+        "feb_close": (p1_met and fv(f, "guard_deployed") == "true" and fv(f, "p1_wrap") == "true"
+                      and fv(f, "bots_busy", "[]") in ("[]", "") and "FEB_CLOSE" not in types),
         "fast_forward": p2_met and "FAST_FORWARD" not in types,
         "reset": True,
     }
@@ -204,35 +216,66 @@ def config():
     return {"plan_ops_url": plan_ops}
 
 
-@app.get("/api/state")
-def state(request: Request):
-    try:
-        sc = q(f"SELECT ord, goal, metric, value, target, status, reason FROM {CORE}.GD_SCORECARD_SNAPSHOT WHERE ord = 1")  # MLR-only: one G1 tile
-        ctx = q(f"SELECT current_sim_date, data_month FROM {CORE}.GD_V_SIM_CONTEXT")
-        ev = q(f"SELECT event_id, event_ts, event_type, detail FROM {CORE}.GD_SIM_EVENTS ORDER BY event_id DESC LIMIT 40")
-        f = facts()
-        cmds = q(f"SELECT cmd_id, cmd, runner, status, requested_ts, done_ts, result FROM {CORE}.GD_CONSOLE_COMMANDS "
-                 "ORDER BY cmd_id DESC LIMIT 12")
+_STATE_SQL = {
+    "sc": f"SELECT ord, goal, metric, value, target, status, reason FROM {CORE}.GD_SCORECARD_SNAPSHOT WHERE ord = 1",  # MLR-only
+    "ctx": f"SELECT current_sim_date, data_month FROM {CORE}.GD_V_SIM_CONTEXT",
+    "ev": f"SELECT event_id, event_ts, event_type, detail FROM {CORE}.GD_SIM_EVENTS ORDER BY event_id DESC LIMIT 40",
+    "f": None,
+    "cmds": f"SELECT cmd_id, cmd, runner, status, requested_ts, done_ts, result FROM {CORE}.GD_CONSOLE_COMMANDS ORDER BY cmd_id DESC LIMIT 12",
+    "pipe": f"SELECT option_id, action_status, policy_status, option_status, effective_month, realized_mlr_impact_pts, "
+            f"decided_by, enabled_by_agent FROM {CORE}.GD_V_OPS_PIPELINE",
+    "mon": f"SELECT option_id, service_month, ramp_month, expected_ramp_pct, realized_ramp_pct, expected_usd, realized_usd, "
+           f"status FROM {CORE}.GD_V_REALIZATION_MONITOR ORDER BY service_month",
+    "opts": f"SELECT option_id, name, mlr_impact_pts, landing_mlr_forward, annual_savings_usd, below_floor_flag, status "
+            f"FROM {CORE}.GD_OPTIONS ORDER BY option_id",
+    "mlr_hist": f"SELECT month, ROUND(mlr_pct,2) mlr FROM {CORE}.GD_V_MLR_ROLLING WHERE month >= '2026-10-01' "
+                f"AND month <= (SELECT data_month FROM {CORE}.GD_V_SIM_CONTEXT) ORDER BY month",
+}
+_STATE_TTL = 1.5  # every screen polls every 2 s: they share one read instead of each costing nine queries
+_state_lock = threading.Lock()
+_state_cache: dict = {"at": 0.0, "data": None}
+_exec = ThreadPoolExecutor(max_workers=POOL_SIZE)
+
+
+def _read_state() -> dict:
+    """The nine state reads, side by side (about the slowest one, ~1 s, instead of their sum)."""
+    def one(k):
+        if k == "f":
+            return facts()
         try:
-            pipe = q(f"SELECT option_id, action_status, policy_status, option_status, effective_month, realized_mlr_impact_pts, "
-                     f"decided_by, enabled_by_agent FROM {CORE}.GD_V_OPS_PIPELINE")
+            return q(_STATE_SQL[k])
         except Exception:
-            pipe = []
-        mon = q(f"SELECT option_id, service_month, ramp_month, expected_ramp_pct, realized_ramp_pct, expected_usd, realized_usd, "
-                f"status FROM {CORE}.GD_V_REALIZATION_MONITOR ORDER BY service_month")
-        opts = q(f"SELECT option_id, name, mlr_impact_pts, landing_mlr_forward, annual_savings_usd, below_floor_flag, status "
-                 f"FROM {CORE}.GD_OPTIONS ORDER BY option_id")
-        mlr_hist = q(f"SELECT month, ROUND(mlr_pct,2) mlr FROM {CORE}.GD_V_MLR_ROLLING WHERE month >= '2026-10-01' "
-                     f"AND month <= (SELECT data_month FROM {CORE}.GD_V_SIM_CONTEXT) ORDER BY month")
+            if k == "pipe":  # the Plan Ops mirror may be absent: an empty pipeline, not an error
+                return []
+            raise
+    futs = {k: _exec.submit(one, k) for k in _STATE_SQL}
+    return {k: fu.result(timeout=30) for k, fu in futs.items()}
+
+
+def read_state(fresh: bool = False) -> dict:
+    with _state_lock:
+        if fresh or not _state_cache["data"] or time.time() - _state_cache["at"] > _STATE_TTL:
+            _state_cache["data"], _state_cache["at"] = _read_state(), time.time()
+        return _state_cache["data"]
+
+
+@app.get("/api/state")
+def state(request: Request, fresh: bool = False):
+    try:
+        r = read_state(fresh)
+        sc, ctx, ev, f, cmds = r["sc"], r["ctx"], r["ev"], r["f"], r["cmds"]
+        pipe, mon, opts, mlr_hist = r["pipe"], r["mon"], r["opts"], r["mlr_hist"]
     except Exception:
         log.exception("state")
         raise HTTPException(503, "Snowflake is not reachable from the console right now.")
     hb = fv(f, "agent_heartbeat")
     age = time.time() - float(hb) if hb else None
+    idle = fv(f, "agent_mode") == "idle"  # idle between demos: heartbeat every 20 min, wakes within seconds of a press
     return JSONResponse(json.loads(json.dumps({
         "scorecard": sc, "sim": ctx[0] if ctx else {}, "events": ev, "facts": f, "commands": cmds,
         "pipeline": pipe, "monitor": mon, "options": opts, "mlr_history": mlr_hist,
-        "agent": {"alive": age is not None and age < STALE_AGENT_S, "age_s": None if age is None else int(age)},
+        "agent": {"alive": age is not None and age < (STALE_IDLE_AGENT_S if idle else STALE_AGENT_S),
+                  "idle": idle, "age_s": None if age is None else int(age)},
         "viewer": "signed-in" if request.headers.get(CALLER_TOKEN_HEADER) else "local",
         **compute(sc, ev, f, pipe, cmds),
     }, default=str)))
@@ -259,7 +302,7 @@ async def command(request: Request):
     cmd, override = body.get("cmd"), bool(body.get("override"))
     if cmd not in COMMANDS:
         raise HTTPException(400, "unknown command")
-    st = state(request)
+    st = state(request, fresh=True)  # gates from a fresh read, never a cached one
     gates = json.loads(st.body)["gates"]
     if not gates.get(cmd) and not override:
         raise HTTPException(409, "This step is not open yet (finish the earlier steps, or use presenter override).")
@@ -269,6 +312,8 @@ async def command(request: Request):
     q(f"INSERT INTO {CORE}.GD_CONSOLE_COMMANDS (cmd, args, runner, status, requested_by) SELECT %s, PARSE_JSON(%s), %s, 'PENDING', %s",
       (cmd, args, runner, who))
     cmd_id = q(f"SELECT MAX(cmd_id) id FROM {CORE}.GD_CONSOLE_COMMANDS WHERE cmd=%s", (cmd,))[0]["ID"]
+    with _state_lock:  # a press must show at once: the next read of any screen is fresh, never the cached one
+        _state_cache["at"] = 0.0
     if runner == "APP":
         threading.Thread(target=_run_app_cmd, args=(cmd_id, sql), daemon=True).start()
     return {"ok": True, "cmd_id": cmd_id, "runner": runner}
@@ -276,6 +321,13 @@ async def command(request: Request):
 
 @app.get("/")
 def index():
+    """Exec story (default): the guided Goal-Driven Enterprise story, driven by live demo state."""
+    return FileResponse(STATIC / "exec.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/console")
+def console():
+    """The original presenter console, kept as a backup."""
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 

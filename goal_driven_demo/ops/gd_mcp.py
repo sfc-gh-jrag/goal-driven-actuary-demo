@@ -6,7 +6,8 @@ Tokens are read at call time and never printed.
 
   gd_mcp.py <server> <tool> '<json args>'     server = atlassian | slack
 """
-import json, os, sys, time, urllib.request
+import json
+import threading, os, sys, time, urllib.request
 
 STORE = os.path.expanduser("~/.snowflake/bots/mcp-oauth.json")
 SUFFIX = {"atlassian": "/default/atlassian/mcp", "slack": "/default/slack/mcp"}
@@ -36,7 +37,15 @@ def _refresh(c):
     return t["access_token"], time.time() + int(t.get("expires_in", 600))
 
 
+_TOKEN_LOCK = threading.Lock()  # the reset calls Jira/Drive from several threads: one refresh, one cache write at a time
+
+
 def _token(server):
+    with _TOKEN_LOCK:
+        return _token_locked(server)
+
+
+def _token_locked(server):
     for c in json.load(open(STORE))["connectors"].values():
         if c.get("serverUrl", "").endswith(SUFFIX[server]) and "tokens" in c:
             url = c["serverUrl"]

@@ -1,0 +1,449 @@
+// Goal-Driven Enterprise · live exec story. Every step reflects real demo state from /api/state.
+// The app starts only four things: Reset, the hand-off to the Chief of Staff Bot, Scenario 1, Scenario 2.
+// Approvals happen where people really work (Slack, GitHub, the UM application); the screens follow.
+(() => {
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const T = window.GD_T;
+  const WHO = {ca: "Elena Brooks · Chief Actuary", cfo: "Marcus Hale · CFO", vp: "Raj Patel · VP, MA Pricing", me: "Priya Nair · Head of Med Econ"};
+  const KEY = [0, 3, 5, 7, 9];
+  const ss = sessionStorage;
+  let S = null;
+
+  // ---------- full screen (button or F) ----------
+  const wide = () => innerWidth > 1440;   // icon-only header controls on laptop screens (tooltips keep the words)
+  const fsLabel = () => { const on = !!document.fullscreenElement; $("#fs").textContent = on ? (wide() ? "⤡ Exit full screen" : "⤡") : (wide() ? "⤢ Full screen" : "⤢"); };
+  addEventListener("resize", () => { fsLabel(); setTheme(document.documentElement.dataset.theme || "light"); });
+  const fsToggle = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  $("#fs").addEventListener("click", fsToggle);
+  document.addEventListener("fullscreenchange", fsLabel);
+  document.addEventListener("keydown", e => { if (e.key === "f" && !["VIDEO", "INPUT", "TEXTAREA"].includes(e.target.tagName)) fsToggle(); });
+
+  // ---------- theme: light by default ----------
+  const setTheme = t => { document.documentElement.dataset.theme = t; localStorage.setItem("gdx.theme", t); $("#theme").textContent = t === "dark" ? (wide() ? "☀ Light" : "☀") : (wide() ? "☾ Dark" : "☾"); $("#theme").title = t === "dark" ? "Light mode" : "Dark mode"; };
+  $("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+  // ---------- screens: kept mounted, only hidden ----------
+  const SCR = $$(".scr");
+  let cur = +(ss.getItem("gdx.scr") || 0);
+  SCR.forEach((s, i) => { const b = document.createElement("button"); b.textContent = (i + 1) + " · " + s.dataset.title; b.addEventListener("click", () => show(i)); $("#steps").appendChild(b); });
+  function show(i) {
+    cur = Math.max(0, Math.min(SCR.length - 1, i)); ss.setItem("gdx.scr", cur);
+    SCR.forEach((s, k) => s.classList.toggle("on", k === cur));
+    [...$("#steps").children].forEach((b, k) => b.classList.toggle("on", k === cur));
+    if (cur !== 0) $("#mv").pause();
+  }
+  $$("[data-back]").forEach(b => b.addEventListener("click", () => show(cur - 1)));
+  document.addEventListener("keydown", e => { if (["VIDEO", "INPUT"].includes(e.target.tagName)) return; if (e.key === "ArrowRight") show(cur + 1); if (e.key === "ArrowLeft") show(cur - 1); });
+  ["b-goal", "b-dup"].forEach(id => $("#" + id).addEventListener("click", () => show(cur + 1)));
+
+  // ---------- meeting: transcript synced to the video ----------
+  const fmt = s => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  $("#trn").innerHTML = T.map((l, i) => `<li data-i="${i}" class="${KEY.includes(i) ? "key" : ""}"><span class="ts">${fmt(l.start)}</span><div><b>${WHO[l.who]}</b>${l.line}</div></li>`).join("");
+  const v = $("#mv");
+  $$("#trn li").forEach(li => li.addEventListener("click", () => { v.currentTime = T[+li.dataset.i].start; v.play(); }));
+  v.addEventListener("timeupdate", () => {
+    $("#trnclock").textContent = fmt(v.currentTime);
+    const i = T.findIndex(l => v.currentTime >= l.start - .05 && v.currentTime <= l.end + .4);
+    $$("#trn li").forEach((li, k) => { const on = k === i; if (on && !li.classList.contains("now")) li.scrollIntoView({block: "nearest", behavior: "smooth"}); li.classList.toggle("now", on); });
+  });
+
+  // ---------- the four presenter actions ----------
+  const toast = (t, ms = 3500) => { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), ms); };
+  const pending = new Set();   // optimistic: the click shows at once, the real state confirms it
+  async function send(cmd) {
+    if (cmd !== "reset") ss.setItem("gdx.t." + cmd, Date.now());   // marks where this part of the story starts in the feed
+    else ["play_meeting", "feed_resend", "feb_close"].forEach(c => ss.removeItem("gdx.t." + c));
+    pending.add(cmd); render();
+    let j = {};
+    try {
+      const r = await fetch("/api/cmd", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({cmd, mode: "notes"})});
+      j = await r.json().catch(() => ({}));
+      if (!r.ok) { pending.delete(cmd); await refresh(); if (S && S.gates[cmd]) toast(j.detail || "That step isn't open yet."); render(); return false; }
+    } catch (e) { pending.delete(cmd); toast("Couldn't reach the demo. Check the Live light."); render(); return false; }
+    setTimeout(() => { pending.delete(cmd); }, 20000);
+    refresh(); return j.cmd_id || true;
+  }
+  // move on at once; the hand-off runs in the background (back to the meeting only if the demo refuses it)
+  // move on at once; the hand-off runs in the background. Back to the meeting only if it failed and has not happened
+  // (a second presenter's press, or a stale screen, is refused because it already happened: stay on the goal)
+  $("#go").addEventListener("click", async () => {
+    show(1); if (S && !S.gates.play_meeting) return;
+    if (!(await send("play_meeting")) && S && S.gates.play_meeting) show(0);
+  });
+  $("#b-live").addEventListener("click", () => send("feed_resend"));
+  $("#b-spike").addEventListener("click", () => send("feb_close"));
+  // Reset: warn first if a bot is mid-task (the reset waits for it to finish, which can take a few minutes)
+  const ask = (title, body, yes, no) => new Promise(done => {
+    const m = $("#ask"); $("#ask-t").textContent = title; $("#ask-b").textContent = body;
+    $("#ask-y").textContent = yes; $("#ask-n").textContent = no; m.hidden = false;
+    const end = v => { m.hidden = true; $("#ask-y").onclick = $("#ask-n").onclick = null; done(v); };
+    $("#ask-y").onclick = () => end(true); $("#ask-n").onclick = () => end(false);
+  });
+  $("#reset").addEventListener("click", async () => {
+    let busy = []; try { busy = JSON.parse(F("bots_busy").value || "[]"); } catch (e) {}
+    const ok = busy.length
+      ? await ask(`${busy.join(" and ")} ${busy.length > 1 ? "are" : "is"} mid-task`,
+          "A reset waits for the bots to finish what they're doing, so nothing lands in the clean channels afterwards. Right now that could add a few minutes. Reset now and wait, or try again shortly (from a quiet demo the reset takes about a minute).",
+          "Reset now (it will wait)", "Not now")
+      : await ask("Reset the whole demo?", "This puts the data, Slack, Jira, the code change, the UM application and the bots' goals back to the start. It takes about a minute.", "Reset", "Cancel");
+    if (!ok) return;
+    resetFloor = S ? Math.max(0, ...S.commands.map(c => +c.CMD_ID)) : 1e12;   // only a reset newer than this one counts
+    ss.setItem("gdx.resetFloor", resetFloor);
+    resetAt = Date.now(); ss.setItem("gdx.resetAt", resetAt); renderVeil();
+    const id = await send("reset");
+    if (!id) { resetAt = 0; ss.removeItem("gdx.resetAt"); renderVeil(); } else if (id !== true) { resetId = +id; ss.setItem("gdx.resetId", resetId); }
+  });
+
+  // ---------- state -> steps ----------
+  const F = k => (S && S.facts[k]) || {};
+  const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const url = k => F(k).url;
+  const has = k => !!(S && S.facts[k]);
+  const ev = t => S && S.events.some(e => e.EVENT_TYPE === t);
+  const stepDone = (part, key) => { const p = S && S.parts[part]; const s = p && p.steps.find(x => x.key === key); return !!(s && s.state === "done"); };
+  const running = c => pending.has(c) || (S && S.pending.includes(c));
+
+  // ---------- swimlanes: who reaches whom, from the same steps ----------
+  const LN = {cos: ["Chief of Staff Bot", "Coordinator", "cos"],
+    dq: ["Data Quality Bot", "Data trust", "bot"], trend: ["Trend Analyst Bot", "Cost drivers", "bot"], res: ["Reserving Bot", "Prices options", "bot"],
+    fin: ["FinOps Bot", "Compute cost", "bot"], fix: ["Fix-it Bot", "Code fixes", "bot"],
+    ca: ["Chief Actuary", "Owns the goal", "human"], ds: ["Data Steward", "Owns claims data", "human"], co: ["Code owner", "Reviews code", "human"], um: ["UM Director", "Owns UM policy", "human"],
+    meet: ["Meeting transcript", "Q1 MA Pricing Review", "sys"], snow: ["Snowflake", "Claims data · MLR", "sys"], jira: ["Jira", "Incidents", "sys"], gh: ["GitHub", "Code · release", "sys"], umapp: ["UM application", "Policies", "sys"]};
+  const LP = {ca: [27, 14], ds: [46, 14], co: [65, 14], um: [84, 14], cos: [55, 39],
+    dq: [23, 63], trend: [39, 63], res: [55, 63], fin: [71, 63], fix: [87, 63], meet: [22, 88], snow: [38, 88], jira: [54, 88], gh: [70, 88], umapp: [86, 88]};
+  const LSYS = {meet: ["▤", "#5b6b80"], snow: ['<img src="/static/snowflake.png" alt="">', "#fff"], jira: ["J", "#1868db"], gh: ["G", "#24292f"], umapp: ["UM", "#7a4bd0"]};
+  const LK = {brief: "var(--lbrief)", reply: "var(--lbrief)", ask: "var(--lhuman)", ok: "var(--lhuman)", act: "var(--lact)", event: "var(--levent)"};
+  let _pbN = 0;
+  const botFace = () => { const n = ++_pbN;   // unique gradient/clip ids per face: a repeated id makes faces borrow another's
+    return `<svg class="pb" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="pbd${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f7fa"/><stop offset="1" stop-color="#aeb9c4"/></linearGradient><clipPath id="pbc${n}"><circle cx="50" cy="50" r="38"/></clipPath></defs>`
+      + `<g clip-path="url(#pbc${n})"><rect width="100" height="100" fill="url(#pbd${n})"/><rect y="54" width="100" height="50" fill="#29B5E8"/><rect y="54" width="100" height="6" fill="#fff" opacity=".35"/></g>`
+      + `<circle cx="50" cy="50" r="38" fill="none" stroke="#29B5E8" stroke-width="3" opacity=".8"/><ellipse cx="38" cy="32" rx="12" ry="6" fill="#fff" opacity=".55"/>`
+      + `<g class="pbe"><ellipse cx="41" cy="44" rx="4" ry="6.5" fill="#1b2533"/><ellipse cx="59" cy="44" rx="4" ry="6.5" fill="#1b2533"/></g>`
+      + `<g class="pbz"><rect x="34" y="42" width="14" height="3" rx="1.5" fill="#1b2533"/><rect x="52" y="42" width="14" height="3" rx="1.5" fill="#1b2533"/></g></svg>`; };
+  function lanesInit(card) {
+    const st = document.createElement("div"); st.className = "lanes";
+    st.innerHTML = '<svg class="ledges"></svg>' + [["People", 13], ["Chief of Staff", 38], ["Specialist Bots", 62], ["Systems", 87]]
+      .map(([t, y]) => `<div class="lane" style="top:${y}%"><span>${t}</span></div>`).join("") +
+      Object.entries(LN).map(([id, [nm, role, g]]) => {
+        const av = g === "cos" ? `<span class="av"><img src="/static/snowflake.png" alt=""></span>` : g === "sys" ? `<span class="av" style="background:${LSYS[id][1]}">${LSYS[id][0]}</span>`
+                 : g === "bot" ? `<span class="av pbw">${botFace()}</span>`
+                 : `<span class="av">${nm.split(" ").map(w => w[0]).join("").slice(0, 2)}</span>`;
+        const sh = nm.replace(/ Bot$/, "").replace("Chief Actuary", "Chief Actuary");
+        return `<div class="ln ${g}" data-id="${id}" style="left:${LP[id][0]}%;top:${LP[id][1]}%">${av}<span><b><span class="fu">${nm}</span><span class="sh">${sh}</span></b><small>${role}</small></span></div>`;
+      }).join("");
+    card.prepend(st);
+    const cap = document.createElement("div"); cap.className = "lcap"; card.appendChild(cap);
+    const leg = document.createElement("div"); leg.className = "lleg";
+    leg.innerHTML = '<span><i class="ls"></i>done</span><span><i class="ld"></i>happening now</span><span><i class="lb"></i>bot to bot</span><span><i class="la"></i>a person</span><span><i class="lg"></i>in a system</span>';
+    card.appendChild(leg);
+    new ResizeObserver(() => { if (st._items) lanes(card, st._items, st._first); }).observe(st);
+    return st;
+  }
+  let _lanesN = 0;
+  const lanesUid = card => card.dataset.lanesUid || (card.dataset.lanesUid = String(++_lanesN));
+  function lanes(card, items, firstOpen) {
+    const st = card.querySelector(".lanes") || lanesInit(card); st._items = items; st._first = firstOpen;
+    const box = st.getBoundingClientRect(); if (!box.width) return;
+    const sig = [firstOpen, Math.round(box.width), Math.round(box.height), ...items.map(it => (it.done ? 1 : 0) + (it.active ? 2 : 0) + it.t + (it.link && it.link[1] || ""))].join("|");
+    if (st._sig === sig) return;   // redraw only when a step changes, so the moving dot never restarts
+    st._sig = sig;
+    const at = id => { const r = st.querySelector(`[data-id="${id}"]`).getBoundingClientRect(); return [r.left - box.left + r.width / 2, r.top - box.top + r.height / 2]; };
+    const path = (a, b) => {
+      const [x1, y1] = at(a), [x2, y2] = at(b), dy = y2 - y1;
+      if (Math.abs(dy) < 4) { const lift = Math.min(70, 26 + Math.abs(x2 - x1) * .12); return `M${x1},${y1} C${x1},${y1 - lift} ${x2},${y2 - lift} ${x2},${y2}`; }
+      return `M${x1},${y1} C${x1},${y1 + dy * .55} ${x2},${y2 - dy * .55} ${x2},${y2}`;
+    };
+    const used = new Set(), on = new Set(); let svg = "";
+    items.forEach((it, i) => {
+      const cur = i === firstOpen && it.active;
+      if (!(it.done || cur)) return;
+      const list = h => !h || !h.length ? [] : Array.isArray(h[0]) ? h : [h];   // [] = no real hand-off yet, not one empty hop
+      // a person's step: while waiting, the request; once done, the request and the answer
+      const hops = it.human && it.ask ? (it.done ? [...list(it.ask), ...list(it.h)] : list(it.ask)) : list(it.h);
+      if (!hops.length) { used.add(it.actor || "cos"); if (cur) on.add(it.actor || "cos"); return; }
+      hops.filter(x => x && x[1] && x[2]).forEach(([k, a, b, ex], hj) => [b, ...(ex || [])].forEach((t, j) => {
+        // unique per card: every screen has its own lanes, and a repeated id makes a dot follow another screen's (hidden) path
+        const id = `ln${lanesUid(card)}-${i}-${hj}-${j}`;
+        svg += `<path class="le${cur ? " cur" : ""}" id="${id}" d="${path(a, t)}" stroke="${LK[k]}"/>`;
+        if (cur) svg += `<circle class="lpkt" r="5.5" fill="${LK[k]}"><animateMotion dur="1.4s" begin="${hj * 0.5}s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+        used.add(a); used.add(t); if (cur) { on.add(a); on.add(t); }
+      }));
+    });
+    st.querySelector(".ledges").innerHTML = svg;
+    st.querySelectorAll(".ln").forEach(n => { n.classList.toggle("used", used.has(n.dataset.id)); n.classList.toggle("on", on.has(n.dataset.id)); });
+    const it = items[firstOpen], all = firstOpen < 0;
+    const link = it && it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "";
+    card.querySelector(".lcap").innerHTML = all ? `<b>All steps done.</b>` : !it.active ? `<span class="lmut">Next:</span> <b>${it.w}</b> · ${it.t}`
+      : `<span class="lpill ${it.human ? "h" : it.k}">${it.human ? "Waiting on " + it.w : it.w}</span><b>${it.t}</b><span class="lmut">${it.d || ""}</span>${link}`;
+  }
+
+  function flow(ol, items) {
+    // state: done | live (bots working) | wait (waiting on a person) | todo
+    let firstOpen = items.findIndex(it => !it.done);
+    ol.innerHTML = items.map((it, i) => {
+      const st = it.done ? "done" : (i === firstOpen && it.active ? (it.human ? "live wait" : "live") : "");
+      const link = it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "";
+      return `<li class="${st}${i === firstOpen ? " cur" : ""}"><span class="dot">${i + 1}</span><b><span class="who ${it.k}">${it.w}</span>${it.t}${it.sim ? '<span class="sim">simulated</span>' : ""}${link}</b><span>${it.d}</span></li>`;
+    }).join("");
+    lanes(ol.parentElement, items, firstOpen);
+    const cur = ol.querySelector("li.cur");
+    if (cur && ol.dataset.cur !== String(firstOpen)) { ol.dataset.cur = firstOpen; cur.scrollIntoView({block: "nearest", behavior: "smooth"}); }
+  }
+  const mlrSet = (id, val) => {
+    if (val == null) return; const el = $("#k-" + id); el.textContent = (+val).toFixed(1) + "%";
+    el.className = "v " + (+val >= 86 && +val <= 87 ? "ok" : "bad");
+    $("#p-" + id).style.left = Math.max(2, Math.min(98, (+val - 84) / 5 * 100)) + "%";
+  };
+  const chip = (scr, i, href) => {
+    const a = $$(scr + " .chips a")[i]; if (!a) return;
+    if (href) { a.href = href; a.classList.remove("nyet"); a.removeAttribute("aria-disabled"); a.title = ""; }
+    else { a.removeAttribute("href"); a.classList.add("nyet"); a.setAttribute("aria-disabled", "true"); a.title = "Not yet: appears once it really happens"; }
+  };
+  const hotChip = (scr, i) => $$(scr + " .chips a").forEach((a, k) => a.classList.toggle("hot", k === i));
+
+  function render() {
+    if (!S) return;
+    const live = $("#live"); live.classList.toggle("off", !S.agent.alive); live.querySelector("span").textContent = S.agent.alive ? "Live" : "Offline";
+    const mlr = S.scorecard[0] ? S.scorecard[0].VALUE : null;
+    const goalsLive = +(F("goals_live").value || 0) >= 1;
+    let HO = {h: [], marks: {}}; try { HO = Object.assign(HO, JSON.parse(F("handoffs").value || "{}")); } catch (e) {}
+    const mark = t => HO.marks[t] || 0, apTs = k => +F(k).value || 0;
+    // the real bot-to-bot messages in a time window: each becomes a line (blue brief from the Chief of Staff Bot, blue reply to it)
+    const real = (lo, hi, among) => !lo ? [] : HO.h.filter(x => x.from !== "agent" && x.at >= lo && x.at < (hi || 9e12)   // no start yet = nothing yet
+                                            && (!among || (among.includes(x.from) && among.includes(x.to))));
+    const hopsOf = list => [...new Map(list.map(x => [x.from + ">" + x.to, [x.from === "cos" ? "brief" : "reply", x.from, x.to]])).values()];
+    const liveTo = (bot, lo) => HO.h.some(x => x.to === bot && x.live && x.at >= lo);
+    const okAt = k => F(k).value ? new Date(+F(k).value * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "";
+    const apGoal = has("approved_goal") || goalsLive;
+    // handed off = the hand-off is running or finished, or the Chief of Staff Bot has already posted (kickoff or goal proposal)
+    const handed = running("play_meeting") || !S.gates.play_meeting || S.commands.some(c => c.CMD === "play_meeting" && c.STATUS === "DONE")
+                   || !!F("slack_kickoff").url || !!F("slack_proposals").url;
+
+    // 0 · meeting
+    $("#go").disabled = running("play_meeting");
+    $("#go").textContent = running("play_meeting") ? "Handing the meeting to the Chief of Staff Bot…" : (handed ? "See what happened after the meeting →" : "What happens when we become a goal-driven enterprise? →");
+
+    // 1 · goal
+    const proposed = has("slack_proposals");
+    flow($("#f-goal"), [
+      {k: "bot", w: "Chief of Staff Bot", t: "Reads the meeting transcript", h: ["event", "meet", "cos"], d: "Eleven lines, four leaders. It keeps only the Chief Actuary's decisions.", done: has("slack_kickoff") || proposed, active: handed},
+      {k: "bot", w: "Chief of Staff Bot", t: "Coins one goal", h: null, d: "MLR 86–87%, never below the 85% floor, options priced, nothing moves without approval.", done: proposed, active: handed},
+      {k: "bot", w: "Chief of Staff Bot", t: "Reaches out to the Chief Actuary for approval", h: ["ask", "cos", "ca"], d: "The goal is only a proposal until its owner confirms it.", done: proposed, active: handed, link: ["Chief Actuary's approval · Slack", url("slack_proposals")]},
+      {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the goal" + (okAt("approved_goal") ? " · " + okAt("approved_goal") : ""), d: "One reply, “approve”, and the goal is hers.", done: apGoal, active: proposed, human: true, link: ["Her approval · Slack", url("approved_goal") || url("slack_proposals")]},
+      {k: "bot", w: "Chief of Staff Bot", t: "Makes the goal live", h: ["act", "cos", "snow"], d: "Logs it as an owned goal and starts watching MLR.", done: goalsLive, active: apGoal},
+    ]);
+    $("#goalcard").hidden = !proposed;
+    $("#goalst").textContent = goalsLive ? "Live · owned by the Chief of Staff Bot" : "Waiting for the Chief Actuary's approval";
+    $("#goalst").classList.toggle("live", goalsLive);
+    $("#h-goal").textContent = !handed ? "Start from the meeting screen." : !proposed ? "The Chief of Staff Bot is reading the meeting…" : !apGoal ? "Waiting on the Chief Actuary's approval." : !goalsLive ? "Approved. The Chief of Staff Bot is making the goal live…" : "The goal is live.";
+    $("#b-goal").hidden = !goalsLive;
+    chip("#s-goal", 0, url("slack_proposals")); chip("#s-goal", 1, url("slack_kickoff") || url("slack_plan"));
+
+    // 2 · live
+    flow($("#f-live"), [
+      {k: "bot", w: "Chief of Staff Bot", t: "Logs the goal and starts watching", h: ["act", "cos", "snow"], d: "MLR is checked after every month-end close.", done: goalsLive, active: proposed},
+      {k: "bot", w: "Chief of Staff Bot", t: "Briefs the Specialist Bots", h: ["brief", "cos", "dq", ["trend", "res", "fin", "fix"]], d: "Each one knows its part: Data Quality, Trend, Reserving, FinOps and Fix-it.", done: goalsLive, active: proposed},
+      {k: "sys", w: "Today", t: `MLR is ${mlr != null ? (+mlr).toFixed(1) : "86.8"}%, inside the band`, h: ["event", "snow", "cos"], d: "Nothing to do. The Chief of Staff Bot stays quiet when nothing changes.", done: goalsLive, active: goalsLive},
+    ]);
+    $$("#roster span").forEach(s => s.classList.toggle("on", goalsLive));
+    mlrSet("live", mlr);
+    const resent = stepDone("p1", "breach") || ev("FEED_RESEND");
+    $("#b-live").disabled = !S.gates.feed_resend || running("feed_resend");
+    $("#b-live").textContent = running("feed_resend") ? "The vendor is resending the file…" : resent ? "See what happened →" : "Scenario 1 · The vendor resends a claims file";
+    $("#h-live").textContent = goalsLive ? "Scenario 1: a claims vendor resends an old file." : "The goal goes live when the Chief Actuary approves it.";
+
+    // 3 · duplicate load
+    const jira = has("jira"), dqDec = has("slack_dq_decision"), cleaned = stepDone("p1", "remediated");
+    const apClean = has("approved_cleanup") || cleaned;
+    const prOpen = has("pr"), merged = F("pr_merged").value === "true", deployed = F("guard_deployed").value === "true";
+    const tRes = mark("FEED_RESEND"), tRem = mark("REMEDIATE_BATCH"), tFeb = mark("FEB_CLOSE"), tClean = apTs("approved_cleanup");
+    const breach = mlr != null && +mlr > 87;               // the scorecard itself, not "the resend command finished"
+    const toDq = real(tRes, tClean || tRem || tFeb, ["cos", "dq"]);  // the Chief of Staff Bot and the Data Quality Bot, before the approval
+    const cleanH = real(tClean, tFeb, ["cos", "dq"]);
+    const fixH = HO.h.filter(x => x.from !== "agent" && x.at >= (tRem || 9e12) && x.at < (tFeb || 9e12) && (x.to === "fix" || x.from === "fix"));
+    const deploying = /^(in_progress|queued)/.test(F("deploy_run").value || "");
+    // the Fix-it Bot started by the agent's safety net (no brief from the Chief of Staff Bot in 4 min): active, but no brief line
+    const fixStarted = HO.h.some(x => x.to === "fix" && x.at >= (tRem || 9e12) && x.at < (tFeb || 9e12));
+    flow($("#f-dup"), [
+      {k: "sys", w: "Event", t: "Vendor resends September's claims file", h: null, actor: "snow", d: "1,842 claim lines load a second time.", done: resent, active: running("feed_resend")},
+      {k: "bot", w: "Chief of Staff Bot", t: "Notices MLR left the band", h: [...(resent && breach ? [["act", "cos", "snow"]] : []), ...hopsOf(toDq.filter(x => x.from === "cos").slice(0, 1))], d: "It checks the data first: it asks the Data Quality Bot before anyone prices anything.", done: toDq.some(x => x.from === "cos"), active: resent && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
+      {k: "bot", w: "Data Quality Bot", t: "Finds the duplicates and logs a data incident", h: [...(toDq.length ? [["act", "dq", "snow"]] : []), ...(jira ? [["act", "dq", "jira"]] : []), ...hopsOf(toDq.filter(x => x.from === "dq"))], d: "Recommends removing only the copies. The original file stays.", done: jira && dqDec, active: toDq.some(x => x.from === "cos"), link: ["Data incident · Jira", url("jira")]},
+      {k: "human", w: "Data Steward", h: ["ok", "ds", "cos"], ask: ["ask", "cos", "ds"], t: "Approves the cleanup" + (okAt("approved_cleanup") ? " · " + okAt("approved_cleanup") : ""), d: "The Chief of Staff Bot asked the Data Steward first; only then does anything change.", done: apClean, active: dqDec, human: true, link: ["Data Steward's approval · Slack", url("approved_cleanup") || url("slack_dq_decision")]},
+      {k: "bot", w: "Data Quality Bot", t: "Cleans the data; MLR is back in band", h: [...hopsOf(cleanH.filter(x => x.from === "cos")), ...(tRem || cleanH.length || liveTo("dq", tClean) ? [["act", "dq", "snow"]] : []), ...hopsOf(cleanH.filter(x => x.from === "dq"))], d: "No pricing action needed.", done: cleaned, active: apClean},
+      {k: "bot", w: "Fix-it Bot", t: "Opens a code fix so it can't happen again", h: [...hopsOf(fixH.filter(x => x.to === "fix")), ...(prOpen || fixStarted ? [["act", "fix", "gh"]] : []), ...hopsOf(fixH.filter(x => x.from === "fix"))], d: "A code change that blocks repeat files, sent to the code owner for review.", done: prOpen, active: cleaned && fixStarted, link: ["The code change · GitHub", url("pr")]},
+      {k: "human", w: "Code owner", t: "Reviews and approves the code change", h: ["ok", "co", "gh"], ask: ["ask", "fix", "co"], d: "A person signs off on every change before it ships.", done: merged, active: prOpen, human: true, link: ["Code owner's review · GitHub", url("pr")]},
+      {k: "sys", w: "Release", t: "Ships the fix to production", h: ["act", "gh", "snow"], d: "The same file would now be rejected.", done: deployed, active: merged && (deploying || deployed), link: ["Release to production · CI/CD", url("deploy_run")]},
+    ]);
+    if (resent) mlrSet("dup", mlr);
+    chip("#s-dup", 0, url("slack_dq_decision")); chip("#s-dup", 1, url("jira")); chip("#s-dup", 2, url("pr")); chip("#s-dup", 3, url("deploy_run"));
+    hotChip("#s-dup", !dqDec ? -1 : !cleaned ? 0 : !prOpen ? 1 : !merged ? 2 : !deployed ? 3 : -1);
+    $("#h-dup").textContent = !resent ? "Start Scenario 1 on the previous screen." : !dqDec ? "The bots are working…" : !apClean ? "Waiting on the Data Steward's approval." : !cleaned ? "Approved. The Data Quality Bot is cleaning the data…" :
+      !prOpen ? "The Fix-it Bot is preparing the code fix…" : !merged ? "Waiting on the code owner's review." : !deployed ? "Releasing the fix to production…" : "Fixed today, and protected for tomorrow.";
+    $("#b-dup").hidden = !S.parts.p1.met;
+
+    // 4 · provider spike
+    const febDone = ev("FEB_CLOSE"), priced = S.options.length >= 4, optDec = has("slack_options_decision");
+    const act = (F("ops_action_status").value || ""), accepted = ["ACCEPTED", "ENABLED"].includes(act);
+    const active = F("ops_policy_status").value === "ACTIVE", monitored = F("monitoring").value === "on", epi = ev("FAST_FORWARD");
+    const opt1 = S.options.find(o => o.OPTION_ID === "OPT-1") || {};
+    // Part 1 is complete only when MLR is back in band, the fix is in production, the Chief of Staff Bot has posted its
+    // Part 1 wrap-up and no demo bot is still mid-task. Scenario 2 waits for all four (the server enforces it too).
+    let busyBots = []; try { busyBots = JSON.parse(F("bots_busy").value || "[]"); } catch (e) {}
+    const p1Left = [!S.parts.p1.met && "MLR back in band", !deployed && "the fix released to production",
+                    F("p1_wrap").value !== "true" && "the Chief of Staff Bot's Part 1 wrap-up", busyBots.length && busyBots.join(" and ") + " finishing"].filter(Boolean);
+    const p1Done = !p1Left.length, p1Why = "Scenario 2 opens once Part 1 is complete. Waiting on: " + p1Left.join(", ") + ".";
+    // the trickle-down, from the data: rolling MLR after the February close and each close since
+    const hist = (S.mlr_history || []).filter(r => String(r.MONTH) >= "2027-01-01").map(r => (+r.MLR).toFixed(1) + "%");
+    const traj = hist.length ? hist.join(" → ") : (mlr != null ? (+mlr).toFixed(1) + "%" : "");
+    const inBand = mlr != null && +mlr >= 86 && +mlr <= 87;
+    const apOpt = has("approved_options") || !!act;
+    const spikeH = real(tFeb, apTs("approved_options") || 0, ["cos", "dq", "trend", "res", "fin"]);
+    const dqH = spikeH.filter(x => x.from === "dq" || x.to === "dq");
+    const dqClean = spikeH.some(x => x.from === "dq" && x.to === "cos");   // the Data Quality Bot has answered
+    const pricH = spikeH.filter(x => ["trend", "res", "fin"].includes(x.to) || ["trend", "res", "fin"].includes(x.from));
+    flow($("#f-spike"), [
+      {k: "sys", w: "Event", t: "February close: infusion claims up 27% at one provider", h: null, actor: "snow", d: "Every data check passes. This is real cost.", done: febDone, active: running("feb_close")},
+      {k: "bot", w: "Chief of Staff Bot", t: "Checks the data first", h: [...(febDone && breach ? [["act", "cos", "snow"]] : []), ...hopsOf(dqH.filter(x => x.from === "cos")), ...(dqH.length ? [["act", "dq", "snow"]] : []), ...hopsOf(dqH.filter(x => x.from === "dq"))], d: "The Data Quality Bot confirms the claims are clean. Only then does pricing start.", done: dqClean, active: febDone && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
+      {k: "bot", w: "Trend, Reserving + FinOps Bots", t: "Price four options in MLR points and dollars", h: [...hopsOf(pricH.filter(x => x.from === "cos")), ...[...new Set(pricH.map(x => x.from === "cos" ? x.to : x.from))].map(b => ["act", b, "snow"]), ...hopsOf(pricH.filter(x => x.to === "cos"))], d: `Best: steer infusions to lower-cost sites${opt1.LANDING_MLR_FORWARD ? ", lands at " + (+opt1.LANDING_MLR_FORWARD).toFixed(1) + "%" : ""}. One option would break the 85% floor, so it's refused.`, done: priced && optDec, active: dqClean && pricH.length > 0},
+      {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the site-of-care option" + (okAt("approved_options") ? " · " + okAt("approved_options") : ""), d: "The Chief of Staff Bot brings her every option, priced. The decision stays with her.", done: apOpt, active: optDec, human: true, link: ["Chief Actuary's decision · Slack", url("approved_options") || url("slack_options_decision")]},
+      {k: "bot", w: "Chief of Staff Bot", t: "Hands it to the UM team", h: ["act", "cos", "umapp"], d: "Upstream, where utilization management really runs.", done: !!act, active: apOpt},
+      {k: "human", w: "UM Director", t: "Accepts the new policy", h: ["ok", "um", "umapp"], ask: ["ask", "umapp", "um"], d: "The UM Director makes the call, in the team's own system.", done: accepted, active: !!act, human: true, link: ["UM Director's decision · UM application", url("plan_ops_url")]},
+      {k: "bot", w: "Chief of Staff Bot", t: "Activates the policy and sets up monitoring", h: ["act", "cos", "umapp", ["snow"]], d: "Savings are checked against plan, 40/75/90%, at every close.", done: active && monitored, active: accepted, link: ["Savings tracking · Slack", url("monitoring")]},
+      {k: "sys", w: "Next three month-end closes", t: epi ? `MLR close by close: ${traj}` : "Savings come in over the next closes",
+       h: ["event", "snow", "cos"], done: epi, active: monitored, sim: true,
+       d: !epi ? "40% of plan in month one, 75% in month two, 90% after that."
+          : inBand ? "Back in the band as the savings came in." : "Still above the band: the policy's savings have not shown up yet."},
+    ]);
+    if (febDone) mlrSet("spike", mlr);
+    chip("#s-spike", 0, url("slack_options_decision")); chip("#s-spike", 1, url("plan_ops_url")); chip("#s-spike", 3, url("monitoring"));
+    hotChip("#s-spike", !optDec ? -1 : !act ? 0 : !accepted ? 1 : !monitored ? -1 : 3);
+    $("#b-spike").disabled = !S.gates.feb_close || running("feb_close") || !p1Done;
+    $("#b-spike").hidden = febDone && !running("feb_close");
+    $("#h-spike").textContent = !p1Done && !febDone ? p1Why : !febDone ? "Scenario 2: the February close." :
+      !optDec ? "The Specialist Bots are pricing options…" : !apOpt ? "Waiting on the Chief Actuary's decision." : !act ? "Approved. The Chief of Staff Bot is handing it to the UM team…" : !accepted ? "Waiting on the UM Director's decision." :
+      !monitored ? "Activating the policy and setting up monitoring…" : !epi ? "Policy live. MLR comes down as the savings arrive, close by close (simulated)." : inBand ? "Back in the band, close by close." : "Still above the band after three closes.";
+
+    // "Live from the team": real posts (Slack) for this part of the story, since the presenter started it
+    let feed = []; try { feed = JSON.parse(F("feed").value || "[]"); } catch (e) {}
+    const ms = t => t ? t * 1000 : 0;
+    const since = {"s-goal": 1, "s-live": 1, "s-dup": ms(tRes) || +ss.getItem("gdx.t.feed_resend") || 0,
+                   "s-spike": ms(tFeb) || +ss.getItem("gdx.t.feb_close") || 0};
+    const until = {"s-goal": ms(tRes) || 9e15, "s-live": ms(tRes) || 9e15, "s-dup": ms(tFeb) || 9e15, "s-spike": 9e15};
+    $$(".feed").forEach(box => {
+      const id = box.dataset.feed, from = since[id] / 1000 - 5, to = until[id] / 1000;
+      const items = since[id] ? feed.filter(x => +x.ts >= from && +x.ts < to) : [];   // nothing yet beats another part's posts
+      const shown = items.slice(-8).reverse(), last = shown.length ? shown[0].ts : null;   // newest first, in view
+      box.querySelector(".fd-empty").hidden = shown.length > 0;
+      const ol = box.querySelector(".fd"), key = shown.map(x => x.ts).join();
+      if (ol.dataset.key === key) return;
+      ol.dataset.key = key;
+      ol.innerHTML = shown.map(x => `<li class="k-${x.kind}${x.ts === last ? " new" : ""}"><span class="tm">${new Date(+x.ts * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</span><b>${esc(x.who)}</b>${esc(x.text)}</li>`).join("");
+      ol.scrollTop = 0;
+    });
+
+    // "What's happening now" bar: the one thing the presenter needs to know, from live state
+    const nowSet = (kind, who, what, link) => {
+      const n = $("#now"); n.className = "now " + kind; $("#nowwho").textContent = who; $("#nowwhat").textContent = what;
+      const a = $("#nowlink"); a.hidden = !link; if (link) a.href = link;
+    };
+    const netDown = +F("net_down").value || 0;
+    if (netDown && !resetting()) nowSet("off", "Connection lost", `The laptop can't reach Slack, Jira or GitHub (since ${new Date(netDown * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}). The bots pick up where they left off when it's back.`);
+    else if (!S.agent.alive) nowSet("off", "Demo offline", "The laptop helper isn't running, so nothing will move. Start it before presenting.");
+    else if (resetting()) nowSet("busy", "Resetting", "Putting the whole demo back to the start…");
+    else if (!handed) nowSet("press", "Your move", "Play the meeting, then press “What happens when we become a goal-driven enterprise?”");
+    else if (!proposed) nowSet("bots", "Chief of Staff Bot", "is reading the meeting and writing the goal…");
+    else if (!apGoal) nowSet("human", "Waiting on the Chief Actuary", "to approve the goal (via Slack)", url("slack_proposals"));
+    else if (!goalsLive) nowSet("bots", "Chief Actuary approved at " + okAt("approved_goal"), "The Chief of Staff Bot is making the goal live…", url("approved_goal"));
+    else if (!resent && !running("feed_resend")) nowSet("press", "Your move", "The goal is live. Start Scenario 1: the vendor resends a claims file.");
+    else if (!breach && !dqDec) nowSet("bots", "Simulated", "The vendor's file is loading…");
+    else if (!toDq.length && !dqDec) nowSet("bots", "Chief of Staff Bot", "sees MLR out of band and is checking the data first…", url("slack_plan"));
+    else if (!dqDec) nowSet("bots", "Data Quality Bot", jira ? "found the duplicates, logged " + ((F("jira").value || "").split(" ")[0] || "a data incident") + ", and is reporting back…" : "is checking the claims data…", url(jira ? "jira" : "slack_plan"));
+    else if (!apClean) nowSet("human", "Waiting on the Data Steward", "to approve the cleanup (via Slack)", url("slack_dq_decision"));
+    else if (!cleaned) nowSet("bots", "Data Steward approved at " + okAt("approved_cleanup"), "The Data Quality Bot is cleaning the data…", url("approved_cleanup"));
+    else if (!prOpen && !fixStarted) nowSet("bots", "Chief of Staff Bot", "is wrapping up the cleanup and will brief the Fix-it Bot…");
+    else if (!prOpen) nowSet("bots", "Fix-it Bot", "is preparing a code fix so it can't happen again…");
+    else if (!merged) nowSet("human", "Waiting on the code owner", "to review and approve the code change (via GitHub)", url("pr"));
+    else if (!deployed && deploying) nowSet("bots", "Release", "is shipping the fix to production…", url("deploy_run"));
+    else if (!deployed) nowSet("off", "Release not started", "The fix is merged, but no release to production is running yet.", url("pr"));
+    else if (!febDone && !running("feb_close") && !p1Done) nowSet("bots", "Finishing Part 1", p1Why);
+    else if (!febDone && !running("feb_close")) nowSet("press", "Your move", "Scenario 1 is fixed and protected. Start Scenario 2: the February close.");
+    else if (!breach && !optDec) nowSet("bots", "Simulated", "The February close is loading…");
+    else if (!dqClean && !optDec) nowSet("bots", dqH.length ? "Data Quality Bot" : "Chief of Staff Bot", dqH.length ? "is checking the February claims data. Pricing waits for it…" : "sees MLR out of band and is checking the data first…", url("slack_plan"));
+    else if (!optDec && !pricH.some(x => x.from === "cos")) nowSet("bots", "Chief of Staff Bot", "The data is clean, so this is real cost: it is briefing the pricing bots…", url("slack_plan"));
+    else if (!optDec) nowSet("bots", "Trend, Reserving + FinOps Bots", "are pricing the options in MLR points and dollars…", url("slack_plan"));
+    else if (!apOpt) nowSet("human", "Waiting on the Chief Actuary", "to decide on the options (via Slack)", url("slack_options_decision"));
+    else if (!act) nowSet("bots", "Chief Actuary approved at " + okAt("approved_options"), "The Chief of Staff Bot is handing it to the UM team…", url("approved_options"));
+    else if (!accepted) nowSet("human", "Waiting on the UM Director", "to accept the new policy (via the UM application)", url("plan_ops_url"));
+    else if (!monitored) nowSet("bots", "Chief of Staff Bot", "is activating the policy and setting up monitoring…");
+    else if (!epi) nowSet("bots", "Policy live", "MLR is still out of band: savings come in over the next month-end closes (simulated, fast-forwarding three)…");
+    else if (!inBand) nowSet("off", "Still above the band", `Three closes on, MLR is ${(+mlr).toFixed(1)}% (${traj}): the policy's savings have not shown up yet.`);
+    else nowSet("ok", "Back in the band", `Three closes on, MLR is ${(+mlr).toFixed(1)}% (${traj}): the savings came in as planned.`);
+    renderVeil();
+
+    // header step markers
+    const doneScr = [handed, goalsLive, goalsLive, S.parts.p1.met, epi, false];
+    if (epi && mlr != null) $("#loopout").textContent = inBand
+      ? `Three month-end closes later (simulated), MLR is back at ${(+mlr).toFixed(1)}%: ${traj}.`
+      : `Three month-end closes later (simulated), MLR is ${(+mlr).toFixed(1)}%, still above the band: ${traj}.`;
+    // the status bar follows the live action; if that is on another screen, offer to jump there
+    const liveScr = resetting() || !$("#veil").hidden ? 0 : !handed ? 0 : !goalsLive ? 1 : !resent && !running("feed_resend") ? 2 : !p1Done && !febDone ? 3 : !epi ? 4 : 5;
+    const go = $("#nowgo"); go.hidden = resetting() || !$("#veil").hidden || liveScr === cur;
+    if (!go.hidden) { go.textContent = `Go to ${SCR[liveScr].dataset.title} →`; go.onclick = () => show(liveScr); }
+    [...$("#steps").children].forEach((b, k) => b.classList.toggle("done", doneScr[k] && k !== cur));
+  }
+
+  // reset panel: up from the click until the real reset command finishes; ticks are timed estimates
+  let resetAt = +(ss.getItem("gdx.resetAt") || 0), resetId = +(ss.getItem("gdx.resetId") || 0),
+      resetFloor = +(ss.getItem("gdx.resetFloor") || 1e12);
+  const resetting = () => !!resetAt || running("reset");
+  function renderVeil() {
+    // the reset command this click started (fallback: the newest reset, if the id never came back)
+    const cmd = S && (resetId ? S.commands.find(c => +c.CMD_ID === resetId)
+                              : S.commands.find(c => c.CMD === "reset" && +c.CMD_ID > resetFloor));
+    if (resetAt && cmd && ["DONE", "FAILED", "EXPIRED"].includes(cmd.STATUS)) {
+      const ok = cmd.STATUS === "DONE";
+      resetAt = 0; resetId = 0; ss.removeItem("gdx.resetAt"); ss.removeItem("gdx.resetId");
+      $("#veil").hidden = true; toast(ok ? "Reset complete. Everything is back at the start." : "Reset finished with a problem. Check the backup console.", 6000);
+      show(0); return;
+    }
+    const other = S && S.commands.find(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS));
+    if (!resetAt && other) {   // started from another window (or the test): follow that reset here too
+      resetId = +other.CMD_ID; resetAt = Date.now();   // the command's timestamp is in the account's zone: time from first sight
+      ss.setItem("gdx.resetAt", resetAt); ss.setItem("gdx.resetId", resetId);
+    }
+    $("#veil").hidden = !resetAt;
+    if (!resetAt) return;
+    const sec = (Date.now() - resetAt) / 1000, n = 6, k = Math.min(n - 1, Math.floor(sec / 12));
+    // real progress from the reset itself (fact reset_progress); timed estimate only until the first report arrives
+    let prog = null; try { prog = JSON.parse(F("reset_progress").value || "null"); } catch (e) {}
+    const ROWS = [["quiesce"], ["sim"], ["ops", "slack"], ["jira", "v1.2", "drive", "tasks"], ["goals", "watcher", "console"], ["verify"]];
+    // a finished report from the previous reset is stale while this one is still pending or running
+    const live = S && S.commands.find(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS));
+    if (prog && prog.verify && live) prog = null;
+    if (prog && Object.keys(prog).length) {
+      const RANK = {"": 0, on: 1, ok: 2, err: 2}, key = "gdx.rsmax." + resetId, best = JSON.parse(ss.getItem(key) || "{}");
+      $$("#rs li").forEach((li, i) => {
+        const st = ROWS[i].map(n => prog[n]).filter(Boolean);
+        let c = st.length === ROWS[i].length && st.every(x => x === "done") ? "ok" : st.includes("error") ? "err" : st.includes("running") || st.includes("done") ? "on" : "";
+        if (RANK[best[i] || ""] > RANK[c]) c = best[i];   // forward only: a late, older progress write must not undo a row
+        best[i] = c; li.className = c;
+      });
+      ss.setItem(key, JSON.stringify(best));
+    } else $$("#rs li").forEach((li, i) => { li.className = i < k ? "ok" : i === k ? "on" : ""; });
+    $("#rst").textContent = `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")} elapsed`;
+  }
+  setInterval(() => { if (resetAt) renderVeil(); }, 1000);
+
+  async function refresh() {
+    try {
+      const r = await fetch("/api/state", {cache: "no-store"});
+      if (!r.ok) throw new Error();
+      S = await r.json(); render();
+    } catch (e) { const l = $("#live"); l.classList.add("off"); l.querySelector("span").textContent = "Offline"; }
+  }
+
+  setTheme(localStorage.getItem("gdx.theme") || "light"); fsLabel();
+  show(cur);
+  refresh(); setInterval(refresh, 2000);
+  window.gdx = {state: () => S, show};
+})();

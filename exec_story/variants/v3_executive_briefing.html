@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="snowflake-source" content="cortex-agent-authored">
+<title>Q1 Briefing · Medicare Advantage · The Goal-Driven Enterprise</title>
+<style>
+:root{--bg:#f7f5f0;--paper:#fffdf9;--ink:#1b1a17;--mut:#615c52;--line:#e2ddd2;--rule:#1b1a17;--acc:#11567f;--acc2:#29b5e8;--ok:#1d7a46;--bad:#b3261e;--warn:#9a6400;--warnbg:#fbf0d9;--shadow:0 6px 22px rgba(40,30,10,.07);
+--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+[data-theme=dark]{--bg:#13161b;--paper:#1b2027;--ink:#ece8df;--mut:#a9a294;--line:#2f3640;--rule:#ece8df;--acc:#7cc7ec;--ok:#5fcf8f;--bad:#ff8a80;--warn:#f2c35b;--warnbg:#3a2f17;--shadow:0 6px 22px rgba(0,0,0,.35)}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);display:flex;flex-direction:column;transition:background .2s,color .2s}
+a{color:var(--acc)}
+/* masthead */
+.mast{background:var(--paper);border-bottom:3px double var(--rule);padding:10px 24px 8px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px}
+.mast .brand{display:flex;align-items:center;gap:10px}.mast img{width:28px;height:28px}
+.mast .title{font:700 22px/1.1 var(--serif);letter-spacing:-.01em}
+.mast .dl{font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
+.nav{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}
+.nav button{border:0;border-bottom:2px solid transparent;background:none;color:var(--mut);font:inherit;font-size:13px;padding:5px 9px;cursor:pointer}
+.nav button.on{color:var(--ink);border-bottom-color:var(--acc);font-weight:700}
+.nav button.done{color:var(--ok)}
+.tools{display:flex;gap:8px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:6px 11px;font:inherit;font-size:13px;cursor:pointer}
+.btn:active{transform:translateY(1px)}
+.tag{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:2px 6px}
+/* layout */
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 290px;gap:0}
+.col{min-height:0;overflow:auto;padding:20px 22px}
+#brief{border-right:1px solid var(--line)}
+#side{border-left:1px solid var(--line);background:var(--paper)}
+.panel{display:none}.panel.on{display:block;animation:fi .3s ease}@keyframes fi{from{opacity:0;transform:translateY(4px)}}
+.kick{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);font-weight:700}
+h1{font:700 clamp(28px,2.7vw,40px)/1.08 var(--serif);margin:4px 0 8px;letter-spacing:-.015em}
+.lede{font-size:16px;color:var(--mut);margin:0 0 12px;max-width:62ch}
+blockquote{margin:12px 0;padding:6px 0 6px 16px;border-left:3px solid var(--acc);font:italic 19px/1.35 var(--serif)}
+blockquote cite{display:block;font:normal 12px var(--sans);color:var(--mut);margin-top:4px;letter-spacing:.04em}
+.box{background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:12px 14px;margin:10px 0}
+/* meeting */
+video{width:100%;border-radius:8px;background:#000;display:block;max-height:42vh;object-fit:contain}
+#trn{list-style:none;margin:0;padding:0;max-height:30vh;overflow:auto}
+#trn li{display:grid;grid-template-columns:40px 1fr;gap:8px;padding:5px 7px;border-radius:6px;cursor:pointer;color:var(--mut);font-size:13.5px}
+#trn li b{color:var(--ink);font-size:12px;display:block}
+#trn li .ts{font-size:11.5px;font-variant-numeric:tabular-nums;padding-top:2px}
+#trn li.now{background:color-mix(in srgb,var(--acc2) 18%,transparent);color:var(--ink)}
+#trn li.key b::after{content:"  · goal-setting";color:var(--acc);font-weight:600}
+#trn li:hover{background:color-mix(in srgb,var(--line) 60%,transparent)}
+/* goal */
+.goal{border:2px solid var(--rule);background:var(--paper);padding:14px 18px;border-radius:4px;margin:10px 0}
+.goal h3{font:700 22px/1.2 var(--serif);margin:0 0 6px}
+.goal ul{margin:0;padding-left:18px}.goal li{margin:3px 0}
+.stamp{display:inline-block;margin-top:8px;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border:2px solid var(--warn);color:var(--warn);border-radius:3px}
+.stamp.ok{border-color:var(--ok);color:var(--ok)}
+.team{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.team div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--paper)}
+.team b{display:block;font-family:var(--serif);font-size:15px}.team span{font-size:12px;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.best td{background:color-mix(in srgb,var(--ok) 12%,transparent);font-weight:600}
+tr.no td{color:var(--bad);text-decoration:line-through}tr.no td:last-child{text-decoration:none}
+.loop{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;margin:8px 0}
+.loop span{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:4px 10px}
+.loop i{color:var(--mut);font-style:normal}
+.means li{margin:6px 0;font-size:15.5px}
+/* actions */
+.acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.gate{border:0;border-radius:8px;padding:12px 20px;font:inherit;font-size:16px;font-weight:700;color:#fff;background:var(--acc);cursor:pointer;box-shadow:0 6px 16px rgba(17,86,127,.25)}
+[data-theme=dark] .gate{background:#1f7fb3}
+.gate.human{background:#8a5a00}[data-theme=dark] .gate.human{background:#a26c00}
+.gate:hover{filter:brightness(1.08)}.gate:active{transform:translateY(1px)}
+.gate.pressed{filter:brightness(.85)}
+.gate[hidden]{display:none}
+.wait{font-size:13px;color:var(--mut)}
+/* timeline */
+#tlcol{background:linear-gradient(var(--bg),var(--bg))}
+.tlh{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:8px}
+.tlh h2{font:700 18px var(--serif);margin:0}.tlh span{font-size:12px;color:var(--mut)}
+#tl{position:relative;padding-left:26px}
+#tl::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:2px;background:var(--line)}
+#tlfill{position:absolute;left:8px;top:0;width:2px;background:var(--acc);transition:height .5s}
+.grp{font:700 13px var(--serif);text-transform:uppercase;letter-spacing:.1em;color:var(--mut);margin:14px 0 6px;position:relative}
+.grp::before{content:"";position:absolute;left:-23px;top:4px;width:10px;height:10px;background:var(--bg);border:2px solid var(--mut);transform:rotate(45deg)}
+.ent{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:0 0 9px;box-shadow:var(--shadow);animation:fi .35s ease}
+.ent::before{content:"";position:absolute;left:-23px;top:13px;width:12px;height:12px;border-radius:50%;background:var(--acc);border:2px solid var(--paper)}
+.ent.human::before{background:var(--warn)}.ent.sys::before{background:var(--mut)}.ent.bad::before{background:var(--bad)}
+.ent.pending{border-color:var(--warn);background:var(--warnbg)}
+.ent .top{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--mut);letter-spacing:.04em;text-transform:uppercase}
+.ent h4{margin:2px 0 4px;font:700 15.5px/1.25 var(--serif)}
+.ent dl{display:grid;grid-template-columns:78px 1fr;gap:1px 8px;margin:0;font-size:13px}
+.ent dt{color:var(--mut)}.ent dd{margin:0}
+.ent .src{margin-top:5px;font-size:12px}.ent .src a{text-decoration:none;border-bottom:1px dotted}
+.empty{color:var(--mut);font-style:italic;font-size:14px}
+/* sidebar */
+.side h2{font:700 18px var(--serif);margin:0 0 8px;border-bottom:1px solid var(--rule);padding-bottom:6px}
+.kn{padding:9px 0;border-bottom:1px solid var(--line)}
+.kn .l{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut)}
+.kn .v{font:700 30px/1.1 var(--serif);font-variant-numeric:tabular-nums;transition:color .3s}
+.kn .v.ok{color:var(--ok)}.kn .v.bad{color:var(--bad)}
+.kn .s{font-size:12.5px;color:var(--mut)}
+.gauge{position:relative;height:12px;border-radius:3px;background:var(--line);margin:8px 0 3px}
+.gauge .band{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ok) 35%,transparent)}
+.gauge .floor{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--bad)}
+.gauge .pin{position:absolute;top:-4px;width:4px;height:20px;background:var(--ink);border-radius:2px;transition:left .5s}
+.gl{display:flex;justify-content:space-between;font-size:10.5px;color:var(--mut)}
+.foot{font-size:11.5px;color:var(--mut);margin-top:12px}
+@media (max-width:1100px){main{grid-template-columns:1fr 1fr}#side{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><img src="snowflake.png" alt="Snowflake"><div><div class="title">The Goal-Driven Enterprise</div><div class="dl">Q1 Briefing · Medicare Advantage</div></div></div>
+  <nav class="nav" id="nav" aria-label="Sections"></nav>
+  <div class="tools"><span class="tag">Illustrative story, synthetic data</span><button class="btn" id="theme" type="button">☾ Dark</button></div>
+</header>
+<main>
+<section class="col" id="brief">
+
+  <article class="panel" id="sec-meeting" data-title="The meeting">
+    <div class="kick">Where it starts · Monday, January 5</div>
+    <h1>Decisions are born from discussions.</h1>
+    <p class="lede">Every quarter, leaders meet and set direction. In this one, the Chief Actuary sets the one priority for the quarter: keep Medicare Advantage MLR in band.</p>
+    <div class="box"><video id="mv" src="meeting_recording.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video></div>
+    <div class="box"><div class="tlh" style="margin-bottom:4px"><h2 style="font-size:15px">Meeting transcript</h2><span id="clock">00:00</span></div><ol id="trn"></ol></div>
+    <div class="acts" data-acts></div>
+  </article>
+
+  <article class="panel" id="sec-goal" data-title="The goal">
+    <div class="kick">Step 1 · From words to a goal</div>
+    <h1>No one wrote the memo. The agent did.</h1>
+    <p class="lede">The Chief of Staff agent reads the transcript, keeps only what the leader decided, and asks her to confirm it in Slack.</p>
+    <div class="goal" id="goal-card"><div class="kick">Goal · Q1 through the 2027 bid</div><h3>Keep MA MLR between 86% and 87%</h3>
+      <ul><li>Never below 85%, the CMS floor</li><li>Every option priced in MLR points and dollars</li><li>Nothing changes without approval in Slack</li></ul>
+      <span class="stamp" id="goal-stamp">Awaiting Chief Actuary approval</span></div>
+    <blockquote>“I want it held between eighty-six and eighty-seven percent, all the way through the bid.”<cite>ELENA BROOKS · CHIEF ACTUARY</cite></blockquote>
+    <div class="acts" data-acts></div>
+  </article>
+
+  <article class="panel" id="sec-live" data-title="Goal live">
+    <div class="kick">Step 2 · The goal goes to work</div>
+    <h1>The goal now has an owner that never sleeps.</h1>
+    <p class="lede">The Chief of Staff agent checks MLR at every close and pulls in the specialist each problem needs.</p>
+    <div class="team">
+      <div><b>Chief of Staff</b><span>Owns the goal, routes work</span></div>
+      <div><b>Data Quality</b><span>Is the data right?</span></div>
+      <div><b>Trend Analyst</b><span>What is driving cost?</span></div>
+      <div><b>Reserving</b><span>What will it cost us?</span></div>
+      <div><b>FinOps</b><span>What does the fix cost?</span></div>
+      <div><b>Fix-it Engineer</b><span>Stops it recurring</span></div>
+    </div>
+    <blockquote>“It watches MLR, routes the work to the right team, and checks with us in Slack. Nothing moves without our approval.”<cite>ELENA BROOKS · CHIEF ACTUARY</cite></blockquote>
+    <div class="acts" data-acts></div>
+  </article>
+
+  <article class="panel" id="sec-surprise-data" data-title="Surprise 1">
+    <div class="kick">Step 3 · Surprise #1 · Mid-January</div>
+    <h1>A vendor resends a claims file. MLR jumps overnight.</h1>
+    <p class="lede">Nothing about medical cost changed: 1,842 claims were counted twice. The agent tells a data problem from a cost problem, and fixes it with people in the loop.</p>
+    <blockquote>“If it moves, how fast do we hear about it?” — “The same week.”<cite>MARCUS HALE, CFO · ELENA BROOKS, CHIEF ACTUARY</cite></blockquote>
+    <div class="acts" data-acts></div>
+  </article>
+
+  <article class="panel" id="sec-surprise-cost" data-title="Surprise 2">
+    <div class="kick">Step 4 · Surprise #2 · February close</div>
+    <h1>A real cost spike, from one provider.</h1>
+    <p class="lede">The data is clean this time. Outpatient infusion claims at one hospital system are up 27%. The agents price the options; the fix happens upstream, in the UM application.</p>
+    <div class="box" id="options" hidden>
+      <div class="kick" style="margin-bottom:4px">Options, priced · ~$50M per MLR point on a $5B book</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Option</th><th class="n">MLR pts</th><th class="n">Lands at</th><th class="n">$ / year</th><th>Verdict</th></tr></thead>
+        <tbody>
+          <tr class="best"><td>Steer infusion to lower-cost sites of care</td><td class="n">−2.4</td><td class="n">86.5%</td><td class="n">~$118M</td><td>Recommended</td></tr>
+          <tr><td>Tighter prior authorization for infusion</td><td class="n">−1.1</td><td class="n">87.6%</td><td class="n">~$55M</td><td>Out of band</td></tr>
+          <tr><td>Renegotiate the provider's rates</td><td class="n">−0.8</td><td class="n">87.9%</td><td class="n">~$40M</td><td>Slow</td></tr>
+          <tr class="no"><td>Broad benefit reduction</td><td class="n">−4.1</td><td class="n">84.6%</td><td class="n">~$205M</td><td>Refused: below 85% floor</td></tr>
+        </tbody></table></div>
+    </div>
+    <blockquote>“Every option comes to me priced, in MLR points and in dollars.”<cite>ELENA BROOKS · CHIEF ACTUARY</cite></blockquote>
+    <div class="acts" data-acts></div>
+  </article>
+
+  <article class="panel" id="sec-close" data-title="What changed">
+    <div class="kick">What changed</div>
+    <h1>From a meeting to results, without losing the thread.</h1>
+    <div class="loop"><span>Leaders discuss</span><i>→</i><span>Agent coins the goal</span><i>→</i><span>Leaders approve</span><i>→</i><span>Agents watch and route</span><i>→</i><span>People approve each fix</span><i>→</i><span>Systems of record change</span><i>→</i><span>Next meeting</span></div>
+    <p class="lede">Three closes later (simulated), MLR is back at 87.0% and savings are tracking the plan. Every decision is in Slack, every fix in Jira and GitHub, every number in Snowflake.</p>
+    <div class="box"><div class="kick">What this means for us</div>
+      <ul class="means">
+        <li><b>Goals outlive the meeting.</b> A decision becomes a standing goal with an owner watching it every close.</li>
+        <li><b>Leaders decide, agents do the legwork.</b> Every option arrives priced; nothing changes without a named person's approval.</li>
+        <li><b>Fixes land where work lives.</b> Data, code and care policy change in their own systems, with a full audit trail.</li>
+      </ul></div>
+    <div class="acts"><button class="btn" id="restart" type="button">↺ Start the story again</button></div>
+  </article>
+</section>
+
+<section class="col" id="tlcol">
+  <div class="tlh"><h2>Quarter decision log</h2><span id="tlcount">0 entries</span></div>
+  <div id="tl"><div id="tlfill"></div><p class="empty" id="tlempty">The log fills in as the story advances.</p></div>
+</section>
+
+<aside class="col side" id="side">
+  <h2>Key numbers</h2>
+  <div class="kn"><div class="l">MA MLR now · rolling 3 months</div><div class="v ok" id="k-mlr">86.8%</div>
+    <div class="gauge"><div class="band" style="left:40%;width:20%"></div><div class="floor" style="left:20%"></div><div class="pin" id="k-pin"></div></div>
+    <div class="gl"><span>84%</span><span>floor 85</span><span>86–87</span><span>89%</span></div>
+    <div class="s" id="k-status">In band</div></div>
+  <div class="kn"><div class="l">Target band</div><div class="v" style="font-size:22px">86% – 87%</div></div>
+  <div class="kn"><div class="l">CMS floor</div><div class="v" style="font-size:22px">85%</div><div class="s">Never breached</div></div>
+  <div class="kn"><div class="l">$ at stake · above band, per year</div><div class="v" id="k-stake">$0</div><div class="s">~$50M per MLR point, $5B book</div></div>
+  <div class="kn"><div class="l">Human approvals given</div><div class="v" id="k-appr">0</div><div class="s" id="k-apprwho">None yet</div></div>
+  <div class="kn"><div class="l">Agent actions</div><div class="v" id="k-acts">0</div></div>
+  <p class="foot">Illustrative story, synthetic data. Dollar figures assume a $5B Medicare Advantage book.</p>
+</aside>
+</main>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const T = [{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "start": 9.78, "end": 15.73}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74}, {"who": "me", "line": "Who keeps watch between our reviews?", "start": 38.19, "end": 40.6}, {"who": "ca", "line": "Our Chief of Staff agent. It watches MLR, routes the work to the right team, and checks with us in Slack. Nothing moves without our approval.", "start": 41.05, "end": 49.48}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.93, "end": 52.37}];
+const WHO = {ca:"Elena Brooks · Chief Actuary", cfo:"Marcus Hale · CFO", vp:"Raj Patel · VP, MA Pricing", me:"Priya Nair · Head of Med Econ"};
+const KEY = [0,3,5,7,9];
+const L = {
+  slack:["Slack","https://snowflake.slack.com/archives/C0CSRM35MSB"], office:["Slack · agent office","https://snowflake.slack.com/archives/C0CSRM36PK9"],
+  jira:["Jira","https://snowflakecomputing.atlassian.net/browse/COCD-8"], pr:["GitHub","https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls"],
+  ci:["GitHub Actions","https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions"], sf:["Snowflake","https://ymb40475.snowflakecomputing.com/"],
+  um:["UM application","https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/"]};
+const PACE = 1200;
+
+// step kinds: a = agent (auto), h = human gate (button), s = system event (auto), t = presenter trigger (button)
+const S = [
+ {id:"meeting", group:"Jan 5 · Leadership meeting", steps:[], next:"What happens when we become a goal-driven enterprise? →"},
+ {id:"goal", group:"Jan 5 · The goal", next:"See the goal go to work →", steps:[
+  {k:"a", when:"Jan 5 · 4:10 pm", by:"Chief of Staff agent", t:"Reads the meeting transcript", what:"Pulls the Chief Actuary's five goal-setting lines out of an 11-line discussion.", dec:"Draft one goal, not a summary.", src:["office"]},
+  {k:"a", when:"Jan 5 · 4:11 pm", by:"Chief of Staff agent", t:"Coins the goal and asks for approval in Slack", what:"Keep MA MLR at 86–87%, never below 85%, options priced in points and dollars, nothing changes without approval.", dec:"Sent to the Chief Actuary for sign-off.", src:["slack"]},
+  {k:"h", btn:"Chief Actuary approves the goal", when:"Jan 5 · 4:20 pm", by:"Elena Brooks, Chief Actuary", t:"Goal approved", what:"Approved in Slack, as written.", dec:"Goal is live through the 2027 bid.", src:["slack"], fx:()=>{$("#goal-stamp").textContent="Approved by Elena Brooks · Jan 5";$("#goal-stamp").classList.add("ok");}}]},
+ {id:"live", group:"Jan 6–9 · Goal live", next:"Next: a vendor resends an old file →", steps:[
+  {k:"a", when:"Jan 6", by:"Chief of Staff agent", t:"Assembles the agent team", what:"Data Quality, Trend Analyst, Reserving, FinOps and Fix-it Engineer are assigned to the goal.", dec:"Check MLR at every close; report the same week.", src:["office"]},
+  {k:"a", when:"Jan 9 · weekly close", by:"Chief of Staff agent", t:"First check: MLR 86.8%, in band", what:"Rolling three-month MLR is inside the 86–87% band.", dec:"No action needed.", src:["sf"], mlr:86.8}]},
+ {id:"surprise-data", group:"Jan 14–16 · Surprise #1", next:"Next: run the February close →", steps:[
+  {k:"t", btn:"Vendor resends the file", when:"Jan 14 · 2:05 am", by:"Claims vendor", t:"An old claims file arrives again", what:"MLR jumps from 86.8% to 88.4% overnight.", dec:"—", src:["sf"], mlr:88.4, bad:1},
+  {k:"a", when:"Jan 14 · 7:30 am", by:"Chief of Staff → Data Quality", t:"Diagnosed as a data problem, not a cost problem", what:"1,842 claims were counted twice. Medical cost did not change.", dec:"Route to Data Quality, open an incident.", src:["office"]},
+  {k:"a", when:"Jan 14 · 7:34 am", by:"Data Quality agent", t:"Incident opened in Jira", what:"Duplicate claims listed with a proposed cleanup.", dec:"Ask the Data Steward to approve the cleanup.", src:["jira","slack"]},
+  {k:"h", btn:"Data Steward approves the cleanup", when:"Jan 14 · 9:02 am", by:"Data Steward", t:"Cleanup approved in Slack", what:"Duplicates removed from the count.", dec:"MLR restated to 86.8%.", src:["slack"], mlr:86.8},
+  {k:"a", when:"Jan 14 · 11:40 am", by:"Fix-it Engineer agent", t:"Opens a code fix so it can't recur", what:"Resent files are now detected and held before they are counted.", dec:"Request code-owner review.", src:["pr"]},
+  {k:"h", btn:"Code owner approves the fix", when:"Jan 15 · 10:15 am", by:"Code owner, claims data", t:"Code fix approved", what:"Reviewed and approved in GitHub.", dec:"Merge and deploy.", src:["pr"]},
+  {k:"s", when:"Jan 15 · 10:22 am", by:"Release pipeline", t:"Fix deployed automatically", what:"Tests pass; fix goes live.", dec:"Incident closed.", src:["ci","jira"]}]},
+ {id:"surprise-cost", group:"Feb close · Surprise #2", next:"See what changed →", steps:[
+  {k:"t", btn:"Run the February close", when:"Feb 6 · close", by:"Monthly close", t:"February close: a real cost spike", what:"Data is clean. Outpatient infusion claims at one provider are up 27%. MLR 88.7%.", dec:"—", src:["sf"], mlr:88.7, bad:1},
+  {k:"a", when:"Feb 6", by:"Trend Analyst + Reserving", t:"Four options, each priced", what:"Best: steer infusion to lower-cost sites, about 2.4 MLR points, lands at 86.5%, ~$118M a year.", dec:"Recommend site-of-care steering.", src:["sf"], fx:()=>{$("#options").hidden=false;}},
+  {k:"a", when:"Feb 6", by:"Chief of Staff agent", t:"One option refused: it breaks the floor", what:"A broad benefit cut would take MLR to 84.6%, below the 85% CMS minimum.", dec:"Not offered for approval.", src:["office"], bad:1},
+  {k:"h", btn:"Chief Actuary approves site-of-care steering", when:"Feb 7 · 9:00 am", by:"Elena Brooks, Chief Actuary", t:"Option approved in Slack", what:"Steer infusion to lower-cost sites of care.", dec:"File the policy in the UM application.", src:["slack"]},
+  {k:"a", when:"Feb 7 · 9:05 am", by:"Chief of Staff agent", t:"Policy filed in the UM application", what:"Site-of-care rule drafted for the UM team, with the expected savings attached.", dec:"Await UM Director acceptance.", src:["um"]},
+  {k:"h", btn:"UM Director accepts the policy", when:"Feb 9 · 2:30 pm", by:"UM Director", t:"Policy accepted", what:"Accepted in the UM application.", dec:"Activate with a 40 / 75 / 90% ramp.", src:["um"]},
+  {k:"s", when:"Feb 10", by:"Chief of Staff agent", t:"Policy active, monitoring on", what:"Ramp tracked at 40%, then 75%, then 90% of eligible infusions.", dec:"Report each close.", src:["office","um"]},
+  {k:"s", when:"Three closes later (simulated)", by:"Chief of Staff agent", t:"MLR back to 87.0%", what:"Savings tracking the plan; back in band.", dec:"Goal holds.", src:["sf","office"], mlr:87.0}]},
+ {id:"close", group:"", steps:[]}
+];
+
+// ---------- theme (light default) ----------
+const setTheme = t => { document.documentElement.dataset.theme = t; $("#theme").textContent = t === "dark" ? "☀ Light" : "☾ Dark"; };
+$("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+// ---------- state ----------
+const st = S.map(() => ({p:0, running:false, started:false, groupEl:null}));
+let cur = 0, approvals = 0, acts = 0, mlrNow = 86.8; const approvers = [];
+const panels = $$(".panel"), nav = $("#nav");
+panels.forEach((p, i) => { const b = document.createElement("button"); b.type = "button"; b.textContent = (i+1) + " " + p.dataset.title; b.addEventListener("click", () => show(i)); nav.appendChild(b); });
+
+// action bars: Back + gate/next button
+panels.forEach((p, i) => {
+  const a = p.querySelector("[data-acts]"); if (!a) return;
+  if (i > 0) { const bk = document.createElement("button"); bk.type="button"; bk.className="btn"; bk.textContent="← Back"; bk.addEventListener("click", () => show(i-1)); a.appendChild(bk); }
+  const g = document.createElement("button"); g.type="button"; g.className="gate"; g.hidden=true; g.dataset.sec=i; g.addEventListener("click", () => press(i)); a.appendChild(g);
+  const w = document.createElement("span"); w.className="wait"; a.appendChild(w);
+  st[i].gate = g; st[i].wait = w;
+});
+
+function show(i) {
+  cur = Math.max(0, Math.min(panels.length-1, i));
+  panels.forEach((p, k) => p.classList.toggle("on", k === cur));
+  [...nav.children].forEach((b, k) => { b.classList.toggle("on", k === cur); b.classList.toggle("done", k !== cur && isDone(k)); });
+  if (cur !== 0) $("#mv").pause();
+  $("#brief").scrollTop = 0;
+  const s = st[cur];
+  if (!s.started) { s.started = true; run(cur); } else refresh(cur);
+  if (s.groupEl) s.groupEl.scrollIntoView({block:"start", behavior:"smooth"});
+}
+const isDone = i => st[i].p >= S[i].steps.length && st[i].started && !st[i].running;
+
+function refresh(i) {
+  const s = st[i], def = S[i]; if (!s.gate) return;
+  const nx = def.steps[s.p];
+  if (s.running) { s.gate.hidden = true; s.wait.textContent = "Agents working…"; return; }
+  s.wait.textContent = "";
+  if (nx) { s.gate.hidden = false; s.gate.textContent = nx.btn; s.gate.className = "gate" + (nx.k === "h" ? " human" : ""); s.wait.textContent = nx.k === "h" ? "Waiting on a human approval" : ""; }
+  else if (def.next) { s.gate.hidden = false; s.gate.textContent = def.next; s.gate.className = "gate"; }
+  else s.gate.hidden = true;
+}
+
+function press(i) {
+  const s = st[i], nx = S[i].steps[s.p];
+  if (s.running) return;
+  st[i].gate.classList.add("pressed");
+  if (nx && (nx.k === "h" || nx.k === "t")) { pendingDone(i); add(i, nx); s.p++; run(i); }
+  else { show(i+1); }
+  setTimeout(() => st[i].gate.classList.remove("pressed"), 150);
+}
+
+// run auto steps until a gate or the end
+function run(i) {
+  const s = st[i], def = S[i];
+  const nx = def.steps[s.p];
+  if (!nx || nx.k === "h" || nx.k === "t") {
+    s.running = false;
+    if (nx && nx.k === "h") addPending(i, nx);
+    refresh(i); markNav(); return;
+  }
+  s.running = true; refresh(i);
+  setTimeout(() => { add(i, nx); s.p++; run(i); }, PACE);
+}
+function markNav(){ [...nav.children].forEach((b, k) => b.classList.toggle("done", k !== cur && isDone(k))); }
+
+// ---------- timeline ----------
+const tl = $("#tl");
+function group(i) {
+  const s = st[i]; if (s.groupEl) return;
+  const g = document.createElement("div"); g.className = "grp"; g.id = "log-" + S[i].id; g.textContent = S[i].group;
+  // keep groups in story order
+  const later = st.slice(i+1).map(x => x.groupEl).find(Boolean);
+  later ? tl.insertBefore(g, later) : tl.appendChild(g);
+  s.groupEl = g; s.box = document.createElement("div"); g.after(s.box);
+}
+function card(e, pending) {
+  const d = document.createElement("div");
+  d.className = "ent " + ({a:"", h:"human", s:"sys", t:"sys"}[e.k]) + (e.bad ? " bad" : "") + (pending ? " pending" : "");
+  const label = {a:"Agent", h:"Human approval", s:"System", t:"Event"}[e.k];
+  const src = e.src.map(k => `<a href="${L[k][1]}" target="_blank" rel="noopener">View in ${L[k][0]} ↗</a>`).join(" &nbsp; ");
+  d.innerHTML = `<div class="top"><span>${label}</span><span>${pending ? "Pending" : e.when}</span></div><h4>${pending ? "Awaiting: " + e.btn : e.t}</h4>
+   <dl><dt>What</dt><dd>${pending ? "Request sent in Slack." : e.what}</dd><dt>Decided</dt><dd>${pending ? "—" : e.dec}</dd><dt>${e.k === "h" ? "Approved by" : "By"}</dt><dd>${pending ? e.by + " (pending)" : e.by}</dd></dl>
+   <div class="src">${src}</div>`;
+  return d;
+}
+function addPending(i, e) { group(i); const s = st[i]; if (s.pend) return; s.pend = card(e, true); s.box.appendChild(s.pend); reveal(s.pend); }
+function pendingDone(i) { const s = st[i]; if (s.pend) { s.pend.remove(); s.pend = null; } }
+function add(i, e) {
+  group(i); const s = st[i]; const c = card(e, false); s.box.appendChild(c);
+  $("#tlempty") && $("#tlempty").remove();
+  if (e.mlr != null) setMlr(e.mlr);
+  if (e.k === "h") { approvals++; approvers.push(e.by.split(",")[0]); $("#k-appr").textContent = approvals; $("#k-apprwho").textContent = approvers.join(" · "); }
+  if (e.k === "a") { acts++; $("#k-acts").textContent = acts; }
+  e.fx && e.fx();
+  $("#tlcount").textContent = tl.querySelectorAll(".ent:not(.pending)").length + " entries";
+  reveal(c);
+}
+function reveal(el) {
+  $("#tlfill").style.height = tl.scrollHeight + "px";
+  el.scrollIntoView({block:"nearest", behavior:"smooth"});
+}
+
+// ---------- key numbers ----------
+function setMlr(v) {
+  mlrNow = v; const el = $("#k-mlr"); el.textContent = v.toFixed(1) + "%";
+  const inBand = v >= 86 && v <= 87; el.className = "v " + (inBand ? "ok" : "bad");
+  $("#k-status").textContent = inBand ? "In band" : v > 87 ? "Above band by " + (v-87).toFixed(1) + " pts" : v < 85 ? "Below floor" : "Below band";
+  $("#k-pin").style.left = "calc(" + Math.max(0, Math.min(100, (v-84)/5*100)) + "% - 2px)";
+  $("#k-stake").textContent = v > 87 ? "~$" + Math.round((v-87)*50) + "M" : "$0";
+}
+setMlr(86.8);
+
+// ---------- meeting ----------
+const fmt = s => String(Math.floor(s/60)).padStart(2,"0") + ":" + String(Math.floor(s%60)).padStart(2,"0");
+$("#trn").innerHTML = T.map((l, i) => `<li data-i="${i}" class="${KEY.includes(i) ? "key" : ""}"><span class="ts">${fmt(l.start)}</span><div><b>${WHO[l.who]}</b>${l.line}</div></li>`).join("");
+const v = $("#mv"), lis = $$("#trn li");
+lis.forEach(li => li.addEventListener("click", () => { v.currentTime = T[+li.dataset.i].start; lis.forEach(x => x.classList.toggle("now", x === li)); v.play().catch(() => {}); }));
+v.addEventListener("timeupdate", () => {
+  $("#clock").textContent = fmt(v.currentTime);
+  const i = T.findIndex(l => v.currentTime >= l.start - .05 && v.currentTime < l.end + .4);
+  lis.forEach((li, k) => { const on = k === i; if (on && !li.classList.contains("now")) li.scrollIntoView({block:"nearest"}); li.classList.toggle("now", on); });
+});
+
+document.addEventListener("keydown", e => { if (e.target.tagName === "VIDEO") return; if (e.key === "ArrowRight") show(cur+1); if (e.key === "ArrowLeft") show(cur-1); });
+$("#restart").addEventListener("click", () => location.reload());
+show(0);
+})();
+</script>
+</body>
+</html>

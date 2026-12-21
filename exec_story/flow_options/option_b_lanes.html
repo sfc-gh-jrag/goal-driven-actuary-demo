@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Option B · Swimlanes · Goal-Driven Enterprise</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#0f1b2d;--mut:#5b6b80;--line:#e3e8ef;--acc:#29b5e8;--acc2:#11567f;
+  --brief:#1f8fd1;--human:#e0a100;--act:#18a36b;--event:#8a6ad8;--shadow:0 8px 28px rgba(16,40,70,.08)}
+[data-theme=dark]{--bg:#0d1420;--card:#152031;--ink:#eaf1fb;--mut:#9fb0c6;--line:#24324a;--brief:#45b4f0;--human:#ffbf33;--act:#36d18f;--event:#a68cf0;--shadow:0 8px 28px rgba(0,0,0,.35)}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:10px 22px;border-bottom:1px solid var(--line);background:var(--card)}
+header img{width:28px;height:28px}header b{font-size:16px;white-space:nowrap}header .note{color:var(--mut);font-size:12.5px;max-width:52ch}
+.tabs{display:flex;gap:6px;margin-left:auto}.tabs button,.ctl button{border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.tabs button.on{background:var(--acc2);border-color:var(--acc2);color:#fff}
+.ctl{display:flex;gap:6px}.ctl button{border-radius:8px;color:var(--ink)}
+main{flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:14px 22px 14px}
+.stagewrap{min-height:0;display:flex;align-items:center;justify-content:center}
+.stage{position:relative;aspect-ratio:16/8.4;height:100%;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+svg.edges{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.node{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:9px;padding:8px 12px 8px 8px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);min-width:172px;transition:opacity .35s,box-shadow .35s,border-color .35s;z-index:2}
+.node .av{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff}
+.node b{display:block;font-size:13.5px;line-height:1.15}.node small{color:var(--mut);font-size:11.5px}
+.node.bot .av{background:radial-gradient(circle at 36% 44%,#fff 0 10%,transparent 11%),radial-gradient(circle at 64% 44%,#fff 0 10%,transparent 11%),linear-gradient(#1b6fa8 0 62%,#29b5e8 62%)}
+.node.human .av{background:#d9971b}.node.sys .av{border-radius:9px}
+.node.cos{min-width:0;flex-direction:column;gap:4px;text-align:center;padding:12px;border-radius:50%;width:clamp(118px,11vw,156px);aspect-ratio:1;justify-content:center;background:linear-gradient(160deg,#11567f,#0b3a57);border-color:#29b5e8;color:#fff}
+.node.cos b{font-size:14px}.node.cos small{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
+.v-b_lanes .node.cos{flex-direction:row;aspect-ratio:auto;width:auto;border-radius:999px;padding:10px 22px 10px 12px;text-align:left;gap:10px}
+.node.cos .av{width:44px;height:44px;background:transparent}.node.cos .av img{width:44px;height:44px}.node.cos small{color:#bfe6f7}
+.node.on{border-color:var(--k,var(--acc));box-shadow:0 0 0 4px color-mix(in srgb,var(--k,var(--acc)) 22%,transparent),var(--shadow);opacity:1}
+.node.cos.on{box-shadow:0 0 0 6px rgba(41,181,232,.3),0 0 40px rgba(41,181,232,.35)}
+.node.used{opacity:1}.node.idle{opacity:.45}
+.head{position:absolute;top:2.2%;transform:translateX(-50%);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.lane{position:absolute;left:1.5%;right:1.5%;height:21%;transform:translateY(-50%);border:1px dashed var(--line);border-radius:14px}
+.lane span{position:absolute;left:12px;top:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1px dashed var(--line);border-radius:50%}
+path.e{fill:none;stroke-width:2;opacity:.22}path.e.cur{opacity:1;stroke-width:3;stroke-dasharray:7 7;animation:dash 1s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-28}}
+circle.pkt{filter:drop-shadow(0 0 6px currentColor)}
+.cap{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;box-shadow:var(--shadow)}
+.cap .who{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;white-space:nowrap}
+.cap .pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:var(--k)}
+.cap .t{font-size:16.5px;font-weight:700}.cap .d{color:var(--mut);font-size:13.5px}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--mut)}.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.n{font-variant-numeric:tabular-nums;color:var(--mut);font-size:12px;margin-left:8px}
+.proto{position:absolute;right:14px;bottom:10px;font-size:11px;color:var(--mut);z-index:3}
+</style>
+</head>
+<body class="v-b_lanes">
+<header>
+  <img src="data:image/png;base64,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" alt="">
+  <div><b>Option B · Swimlanes</b><div class="note">One lane each for people, the Chief of Staff Bot, the Specialist Bots and the systems. Every hand-off crosses lanes.</div></div>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="ctl"><button id="prev" title="Previous (←)">◀</button><button id="play" title="Play/pause (space)">❚❚ Pause</button><button id="next" title="Next (→)">▶</button><button id="theme">☾ Dark</button></div>
+</header>
+<main>
+  <div class="stagewrap"><div class="stage" id="stage"><svg class="edges" id="svg"></svg></div></div>
+  <div class="cap" id="cap"></div>
+</main>
+<script>
+const D = {"nodes": {"cos": ["Chief of Staff Bot", "Coordinator", "cos"], "dq": ["Data Quality Bot", "Data trust", "bot"], "trend": ["Trend Analyst Bot", "Cost drivers", "bot"], "res": ["Reserving Bot", "Prices options", "bot"], "fin": ["FinOps Bot", "Compute cost", "bot"], "fix": ["Fix-it Bot", "Code fixes", "bot"], "ca": ["Chief Actuary", "Owns the goal", "human"], "ds": ["Data Steward", "Owns claims data", "human"], "co": ["Code owner", "Reviews code", "human"], "um": ["UM Director", "Owns UM policy", "human"], "snow": ["Snowflake", "Claims data \u00b7 MLR", "sys"], "jira": ["Jira", "Incidents", "sys"], "gh": ["GitHub", "Code \u00b7 release", "sys"], "umapp": ["UM application", "Policies", "sys"]}, "scenes": [["The goal", [["event", "snow", "cos", "Meeting transcript arrives", "Q1 MA Pricing Review: four leaders, eleven lines"], ["ask", "cos", "ca", "Asks the Chief Actuary to approve one goal", "Keep MA MLR at 86\u201387%, never below the 85% floor \u00b7 via Slack"], ["ok", "ca", "cos", "Chief Actuary approves", "\u201capprove\u201d \u00b7 the goal is hers"], ["act", "cos", "snow", "Makes the goal live and starts watching MLR", "Checked after every month-end close"]]], ["Data problem", [["event", "snow", "cos", "MLR jumps to 88.4%: out of band", "The goal watch wakes the Chief of Staff Bot"], ["brief", "cos", "dq", "Briefs the Data Quality Bot first", "\u201cCould this be bad data?\u201d Trust the data before acting on it"], ["act", "dq", "snow", "Finds 1,842 claim lines loaded twice", "A vendor resent September's file"], ["act", "dq", "jira", "Logs a data incident", "This run's ticket, with MLR before and after"], ["reply", "dq", "cos", "Reports back: duplicates, not cost", "Removing them puts MLR back at 86.83%"], ["ask", "cos", "ds", "Asks the Data Steward to approve the cleanup", "Only the copies go; the original file stays \u00b7 via Slack"], ["ok", "ds", "cos", "Data Steward approves", "\u201capprove\u201d"], ["brief", "cos", "dq", "Asks the Data Quality Bot to clean up", ""], ["act", "dq", "snow", "Quarantines the duplicates: MLR 86.83%", "Back in band. No pricing action needed"], ["act", "dq", "jira", "Resolves the incident", "Before/after on the ticket"], ["brief", "cos", "fix", "Briefs the Fix-it Bot", "Make sure the same file can't load twice"], ["act", "fix", "gh", "Opens a code change", "A guard that rejects repeat files"], ["ask", "fix", "co", "Asks the code owner to review", "via GitHub"], ["ok", "co", "gh", "Code owner approves and merges", ""], ["act", "gh", "snow", "Releases the fix to production", "Automatic after the merge"]]], ["Cost problem", [["event", "snow", "cos", "February close: MLR 88.7%", "Out of band again"], ["brief", "cos", "dq", "Checks the data first, as always", ""], ["reply", "dq", "cos", "Data is clean: this is real cost", "Every check passes"], ["brief", "cos", "trend", "Briefs the cost team together", "Trend, Reserving and FinOps, in parallel", ["res", "fin"]], ["act", "trend", "snow", "Infusion claims up 27% at one provider", "The driver"], ["act", "res", "snow", "Prices four options", "Best lands at 86.5%; one breaks the 85% floor and is refused"], ["act", "fin", "snow", "Prices a targeted rerun", "Compute cost for the analysis"], ["reply", "res", "cos", "Options priced, floor checked", ""], ["ask", "cos", "ca", "Asks the Chief Actuary to choose", "Recommends steering infusions to lower-cost sites \u00b7 via Slack"], ["ok", "ca", "cos", "Chief Actuary approves the site-of-care option", "\u201capprove OPT-1\u201d"], ["act", "cos", "umapp", "Files it for the UM team", "Upstream, where utilization management runs"], ["ok", "um", "umapp", "UM Director accepts the policy", "In the team's own system"], ["act", "cos", "umapp", "Activates the policy", ""], ["act", "cos", "snow", "Turns on savings monitoring", "Tracked against a 40/75/90% ramp"]]]], "layout": {"pos": {"ca": [24, 14], "ds": [44, 14], "co": [64, 14], "um": [84, 14], "cos": [54, 38], "dq": [20, 62], "trend": [37, 62], "res": [54, 62], "fin": [71, 62], "fix": [88, 62], "snow": [24, 87], "jira": [44, 87], "gh": [64, 87], "umapp": [84, 87]}, "lanes": [["People", 14], ["Chief of Staff", 38], ["Specialist Bots", 62], ["Systems", 87]]}, "variant": "b_lanes"};
+const $ = s => document.querySelector(s), stage = $("#stage"), svg = $("#svg");
+const KIND = {brief: ["Briefs", "var(--brief)"], reply: ["Reports back", "var(--brief)"], ask: ["Asks for approval", "var(--human)"],
+              ok: ["Approves", "var(--human)"], act: ["Acts in a system", "var(--act)"], event: ["Event", "var(--event)"]};
+const SYS = {snow: ["❄", "#29b5e8"], jira: ["J", "#1868db"], gh: ["G", "#24292f"], umapp: ["UM", "#7a4bd0"]};
+const ls = localStorage, key = "gdflow." + D.variant;
+let scene = +(ls.getItem(key + ".scene") || 0), step = +(ls.getItem(key + ".step") || 0), playing = true, timer = null;
+
+// theme (light by default), remembered
+const setTheme = t => { document.documentElement.dataset.theme = t; ls.setItem("gdflow.theme", t); $("#theme").textContent = t === "dark" ? "☀ Light" : "☾ Dark"; };
+$("#theme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+setTheme(ls.getItem("gdflow.theme") || "light");
+
+// layout chrome
+const L = D.layout;
+(L.heads || []).forEach(([t, x]) => stage.insertAdjacentHTML("beforeend", `<div class="head" style="left:${x}%">${t}</div>`));
+(L.lanes || []).forEach(([t, y]) => stage.insertAdjacentHTML("beforeend", `<div class="lane" style="top:${y}%"><span>${t}</span></div>`));
+if (L.rings) [[46, 62], [92, 96]].forEach(([w, h]) => stage.insertAdjacentHTML("beforeend", `<div class="ring" style="width:${w}%;height:${h}%"></div>`));
+for (const [id, [name, role, g]] of Object.entries(D.nodes)) {
+  const [x, y] = L.pos[id];
+  const init = g === "human" ? name.split(" ").map(w => w[0]).join("").slice(0, 2) : "";
+  const av = g === "cos" ? `<span class="av"><img src="${document.querySelector("header img").src}" alt=""></span>`
+           : g === "sys" ? `<span class="av" style="background:${SYS[id][1]}">${SYS[id][0]}</span>` : `<span class="av">${init}</span>`;
+  stage.insertAdjacentHTML("beforeend", `<div class="node ${g} idle" id="n-${id}" style="left:${x}%;top:${y}%">${av}<span><b>${name}</b><small>${role}</small></span></div>`);
+}
+
+// tabs
+D.scenes.forEach(([t], i) => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => { scene = i; step = 0; draw(); }; $("#tabs").appendChild(b); });
+
+const ctr = id => { const s = stage.getBoundingClientRect(), r = $("#n-" + id).getBoundingClientRect(); return [r.left - s.left + r.width / 2, r.top - s.top + r.height / 2]; };
+function pathD(a, b) {
+  const [x1, y1] = ctr(a), [x2, y2] = ctr(b), dx = x2 - x1, dy = y2 - y1;
+  if (L.lanes) return `M${x1},${y1} C${x1},${y1 + dy * .55} ${x2},${y2 - dy * .55} ${x2},${y2}`;
+  if (L.rings) { const mx = (x1 + x2) / 2 + dy * .18, my = (y1 + y2) / 2 - dx * .18; return `M${x1},${y1} Q${mx},${my} ${x2},${y2}`; }
+  return `M${x1},${y1} C${x1 + dx * .5},${y1} ${x2 - dx * .5},${y2} ${x2},${y2}`;
+}
+function draw() {
+  const steps = D.scenes[scene][1]; step = Math.max(0, Math.min(steps.length - 1, step));
+  ls.setItem(key + ".scene", scene); ls.setItem(key + ".step", step);
+  [...$("#tabs").children].forEach((b, i) => b.classList.toggle("on", i === scene));
+  let html = "";
+  const used = new Set();
+  steps.slice(0, step + 1).forEach((s, i) => {
+    const [kind, from, to, , , extra] = s, cur = i === step, col = KIND[kind][1];
+    [to, ...(extra || [])].forEach(t => {
+      const id = `p${i}${t}`;
+      html += `<path class="e${cur ? " cur" : ""}" id="${id}" d="${pathD(from, t)}" stroke="${col}"/>`;
+      if (cur) html += `<circle class="pkt" r="6" fill="${col}" style="color:${col}"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+      used.add(from); used.add(t);
+    });
+  });
+  svg.innerHTML = html;
+  const [kind, from, to, t, d, extra] = steps[step], col = KIND[kind][1];
+  document.querySelectorAll(".node").forEach(n => { const id = n.id.slice(2); n.classList.toggle("idle", !used.has(id)); n.classList.toggle("on", id === from || id === to || (extra || []).includes(id)); n.style.setProperty("--k", col); });
+  const nm = id => D.nodes[id][0];
+  $("#cap").innerHTML = `<div class="who"><span class="pill" style="--k:${col}">${KIND[kind][0]}</span>${nm(from)} → ${[to, ...(extra || [])].map(nm).join(", ")}</div>
+    <div><div class="t">${t}</div><div class="d">${d || ""}</div></div>
+    <div><div class="legend"><span><i style="background:var(--brief)"></i>Bot to bot</span><span><i style="background:var(--human)"></i>With a person</span><span><i style="background:var(--act)"></i>In a system</span></div><div class="n">Step ${step + 1} of ${steps.length} · prototype: in the app, each line lights from live demo state</div></div>`;
+}
+const tick = () => { const n = D.scenes[scene][1].length; if (step < n - 1) step++; else { scene = (scene + 1) % D.scenes.length; step = 0; } draw(); };
+const setPlay = p => { playing = p; $("#play").textContent = p ? "❚❚ Pause" : "▶ Play"; clearInterval(timer); if (p) timer = setInterval(tick, 2600); };
+$("#play").onclick = () => setPlay(!playing);
+$("#next").onclick = () => { setPlay(false); tick(); };
+$("#prev").onclick = () => { setPlay(false); if (step > 0) step--; else if (scene > 0) { scene--; step = D.scenes[scene][1].length - 1; } draw(); };
+document.addEventListener("keydown", e => { if (e.key === "ArrowRight") $("#next").click(); if (e.key === "ArrowLeft") $("#prev").click(); if (e.key === " ") { e.preventDefault(); $("#play").click(); } });
+new ResizeObserver(() => draw()).observe(stage);   // lines follow the cards whenever the stage resizes
+draw(); setPlay(true);
+</script>
+</body>
+</html>

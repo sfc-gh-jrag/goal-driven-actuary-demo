@@ -26,10 +26,10 @@ print(json.dumps({"option_id":opt,"title":o["NAME"],
  "expected_mlr_pts":abs(float(o["MLR_IMPACT_PTS"])),"landing_mlr_pct":float(o["LANDING_MLR_FORWARD"]),
  "annual_value_usd":o["ANNUAL_SAVINGS_USD"],"reduction_pct":float(o["REDUCTION_PCT"]),
  "evidence":"Forward MLR "+str(o["BASIS_MLR_FORWARD"])+"% vs 86-87% band; "+opt+" lands "+str(o["LANDING_MLR_FORWARD"])+"%, above the 85% floor.",
- "endorsed_by":"Chief Actuary","agent":"GD Ops bot","idempotency_key":"approve-"+opt+"-"+dts,"requested_effective_date":"2027-01-01"}))' "$ROW" "$OPT" "$DTS")
+ "endorsed_by":"Chief Actuary","agent":"GD Ops bot","idempotency_key":"approve-"+opt+"-"+dts,"requested_effective_date":"2027-02-01"}))' "$ROW" "$OPT" "$DTS")
     mcp create_recommended_action "$ARGS" ;;
   status)   mcp get_action_status "{\"action_id\":\"$2\"}" ;;
-  activate) mcp activate_policy "{\"action_id\":\"$2\",\"agent\":\"GD Ops bot\",\"effective_date\":\"2027-01-01\"}" ;;
+  activate) mcp activate_policy "{\"action_id\":\"$2\",\"agent\":\"GD Ops bot\",\"effective_date\":\"2027-02-01\"}" ;;
   reset)    curl -s -m 60 -X POST -H "Authorization: Snowflake Token=\"$(cat "$T")\"" "$BASE/api/demo/reset" ;;
   *) echo "usage: $0 recommend|status|activate|reset ..." >&2; exit 2 ;;
 esac

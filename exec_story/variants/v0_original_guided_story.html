@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Goal-Driven Enterprise · Healthcare payer story</title>
+<link rel="icon" href="snowflake.png">
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#0f1b2d;--mut:#5b6b80;--line:#e3e8ef;--acc:#29b5e8;--acc2:#11567f;--ok:#1f9d55;--bad:#d64545;--warn:#e8a317;--shadow:0 8px 28px rgba(16,40,70,.08)}
+[data-theme=dark]{--bg:#0d1420;--card:#152031;--ink:#eaf1fb;--mut:#9fb0c6;--line:#24324a;--shadow:0 8px 28px rgba(0,0,0,.35)}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:12px 26px;border-bottom:1px solid var(--line);background:var(--card)}
+header img{width:30px;height:30px}header b{font-size:17px}header .sub{color:var(--mut);font-size:13px}
+.steps{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.steps button{border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer}
+.steps button.on{background:var(--acc2);border-color:var(--acc2);color:#fff}.steps button.done{color:var(--ok);border-color:var(--ok)}
+.tg{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer;font:inherit;font-size:13px}
+main{flex:1;min-height:0;position:relative}
+.scr{display:none;height:100%;padding:22px 30px 18px;animation:fi .35s ease}
+.scr.on{display:grid}@keyframes fi{from{opacity:0;transform:translateY(6px)}}
+.kick{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc2);font-weight:700}
+[data-theme=dark] .kick{color:var(--acc)}
+h1{font-size:clamp(28px,3.2vw,44px);line-height:1.1;margin:4px 0 6px;letter-spacing:-.02em}
+h2{font-size:clamp(22px,2.2vw,30px);line-height:1.15;margin:4px 0 8px;letter-spacing:-.01em}
+.lede{color:var(--mut);font-size:17px;max-width:62ch;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+/* screen 0 */
+#s-meeting{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);grid-template-rows:auto 1fr;gap:16px 22px}
+#s-meeting .hd{grid-column:1/-1}
+.vid{padding:10px;display:flex;flex-direction:column;min-height:0}
+.vid video{width:100%;border-radius:10px;background:#111;display:block;max-height:calc(100vh - 330px);object-fit:contain}
+.trn{padding:14px 16px;display:flex;flex-direction:column;min-height:0}
+.trn h3{margin:0 0 8px;font-size:14px;color:var(--mut);font-weight:600;display:flex;justify-content:space-between}
+.trn ol{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+.trn li{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer;color:var(--mut);transition:background .2s,color .2s}
+.trn li .ts{font-variant-numeric:tabular-nums;font-size:12px;padding-top:2px}
+.trn li b{color:var(--ink);font-size:13px;display:block}
+.trn li.now{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--ink)}
+.trn li.key b::after{content:"  goal-setting";font-weight:600;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc2);margin-left:6px}
+[data-theme=dark] .trn li.key b::after{color:var(--acc)}
+.cta{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:16px}
+.big{border:0;border-radius:14px;padding:16px 26px;font:inherit;font-size:18px;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--acc2),var(--acc));cursor:pointer;box-shadow:0 10px 26px rgba(17,86,127,.28);transition:transform .12s}
+.big:hover{transform:translateY(-1px)}.big:active{transform:translateY(1px)}.big[disabled]{opacity:.5;cursor:default}
+.ghost{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px 18px;font:inherit;font-weight:600;cursor:pointer}
+/* story screens */
+.story{grid-template-columns:minmax(0,1fr) minmax(340px,.9fr);grid-template-rows:auto 1fr auto;gap:16px 26px}
+.story .hd{grid-column:1/-1}
+.flow{padding:18px 20px;overflow:auto}
+.flow ol{list-style:none;margin:0;padding:0;position:relative}
+.flow ol::before{content:"";position:absolute;left:15px;top:10px;bottom:10px;width:2px;background:var(--line)}
+.flow li{position:relative;padding:8px 0 12px 46px;opacity:.38;transition:opacity .35s}
+.flow li .dot{position:absolute;left:4px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--card);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--mut)}
+.flow li.live{opacity:1}.flow li.live .dot{border-color:var(--acc);color:var(--acc2);animation:pl 1.1s infinite}
+.flow li.done{opacity:1}.flow li.done .dot{background:var(--ok);border-color:var(--ok);color:#fff}
+.flow li.wait .dot{background:var(--warn);border-color:var(--warn);color:#fff;animation:none}
+@keyframes pl{0%{box-shadow:0 0 0 0 rgba(41,181,232,.5)}100%{box-shadow:0 0 0 10px rgba(41,181,232,0)}}
+.flow li b{display:block;font-size:15.5px}.flow li span{color:var(--mut);font-size:14px}
+.who{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 8px;border-radius:999px;margin-right:6px;vertical-align:1px}
+.who.agent{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc2)}[data-theme=dark] .who.agent{color:var(--acc)}
+.who.human{background:color-mix(in srgb,var(--warn) 22%,transparent);color:#8a5a00}[data-theme=dark] .who.human{color:var(--warn)}
+.who.sys{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.side{display:flex;flex-direction:column;gap:14px;min-height:0}
+.kpi{padding:16px 18px}
+.kpi .lbl{font-size:13px;color:var(--mut);font-weight:600}
+.kpi .v{font-size:46px;font-weight:800;letter-spacing:-.02em;line-height:1.05;font-variant-numeric:tabular-nums;transition:color .4s}
+.kpi .v.ok{color:var(--ok)}.kpi .v.bad{color:var(--bad)}
+.kpi .band{font-size:13px;color:var(--mut)}
+.bar{height:10px;border-radius:999px;background:var(--line);position:relative;margin:10px 0 4px}
+.bar .bd{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ok) 35%,transparent);border-radius:999px}
+.bar .fl{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--bad)}
+.bar .pin{position:absolute;top:-6px;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--ink);border:3px solid var(--card);transition:left .8s cubic-bezier(.2,.8,.2,1)}
+.goal{padding:16px 18px;border-left:5px solid var(--acc)}
+.goal .t{font-weight:800;font-size:18px}.goal ul{margin:8px 0 0;padding-left:18px;color:var(--mut);font-size:14px}
+.goal .st{display:inline-block;margin-top:10px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--warn) 22%,transparent);color:#8a5a00}
+.goal .st.live{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.links{padding:14px 16px}.links h4{margin:0 0 8px;font-size:13px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips a{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--ink);border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:7px 11px;font-size:13.5px;font-weight:600;transition:border-color .2s,transform .12s}
+.chips a:hover{border-color:var(--acc);transform:translateY(-1px)}
+.chips a i{width:18px;height:18px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;font-weight:800;color:#fff}
+.chips a.hot{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 20%,transparent)}
+.i-slack{background:#4a154b}.i-jira{background:#0c66e4}.i-git{background:#24292f}.i-sf{background:#29b5e8}.i-um{background:#7b4fd6}
+.nav{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.nav .hint{color:var(--mut);font-size:13px}
+.roster{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.roster span{font-size:12.5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);transition:all .3s}
+.roster span.on{border-color:var(--acc);color:var(--ink);background:color-mix(in srgb,var(--acc) 12%,transparent)}
+/* close */
+#s-close{place-items:center;text-align:center}
+.loop{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:22px 0}
+.loop span{padding:12px 16px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:700;box-shadow:var(--shadow)}
+.loop em{align-self:center;color:var(--acc);font-style:normal;font-weight:800}
+@media (max-width:980px){#s-meeting,.story{grid-template-columns:1fr}.scr{padding:16px;overflow:auto}}
+</style>
+</head>
+<body>
+<header>
+  <img src="snowflake.png" alt="">
+  <div><b>The Goal-Driven Enterprise</b><div class="sub">Healthcare payer · illustrative story, synthetic data</div></div>
+  <nav class="steps" id="steps"></nav>
+  <button class="tg" id="theme">☾ Dark</button>
+</header>
+
+<main>
+<!-- 0 · Decisions are born from discussions -->
+<section class="scr" id="s-meeting" data-title="The meeting">
+  <div class="hd"><div class="kick">Where it starts</div><h1>Decisions are born from discussions.</h1>
+    <p class="lede">Every quarter, leaders meet and set direction. Here, the Chief Actuary sets the one priority for the quarter: keep Medicare Advantage MLR in band.</p></div>
+  <div class="card vid"><video id="mv" src="meeting_recording.mp4" poster="poster.jpg" controls preload="auto" playsinline></video></div>
+  <div class="card trn"><h3><span>Meeting transcript</span><span id="trnclock">00:00</span></h3><ol id="trn"></ol></div>
+  <div class="cta"><button class="big" id="go">What happens when we become a goal-driven enterprise? →</button></div>
+</section>
+
+<!-- 1 · The meeting becomes a goal -->
+<section class="scr story" id="s-goal" data-title="The goal">
+  <div class="hd"><div class="kick">Step 1 · From words to a goal</div><h2>The Chief of Staff agent turns the meeting into one clear goal.</h2>
+    <p class="lede">No one writes it up. The agent reads the transcript, keeps only what the leader decided, and asks her to confirm it in Slack.</p></div>
+  <div class="card flow"><ol id="f-goal"></ol></div>
+  <div class="side">
+    <div class="card goal" id="goalcard" hidden><div class="t">Keep MA MLR between 86% and 87%</div>
+      <ul><li>Never below 85%, the CMS floor</li><li>Every option priced in MLR points and dollars</li><li>Nothing changes without approval in Slack</li></ul>
+      <span class="st" id="goalst">Waiting for Chief Actuary approval</span></div>
+    <div class="card links"><h4>See it for real</h4><div class="chips">
+      <a class="hot" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener"><i class="i-slack">S</i>Slack · approval request</a>
+      <a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener"><i class="i-slack">S</i>Slack · agent's office</a>
+    </div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-goal"></span><button class="big" id="b-goal" disabled>Chief Actuary approves →</button></div>
+</section>
+
+<!-- 2 · The goal is live -->
+<section class="scr story" id="s-live" data-title="Goal live">
+  <div class="hd"><div class="kick">Step 2 · The goal goes to work</div><h2>Once approved, the goal has an owner that never sleeps.</h2>
+    <p class="lede">The Chief of Staff agent watches MLR every close, and pulls in the specialist agent each problem needs.</p></div>
+  <div class="card flow"><ol id="f-live"></ol></div>
+  <div class="side">
+    <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-live">86.8%</div>
+      <div class="bar"><div class="bd" style="left:40%;width:20%"></div><div class="fl" style="left:20%"></div><div class="pin" id="p-live" style="left:56.6%"></div></div>
+      <div class="band">Band 86–87% · floor 85%</div></div>
+    <div class="card links"><h4>The agent team</h4><div class="roster" id="roster"><span>Chief of Staff</span><span>Data Quality</span><span>Trend Analyst</span><span>Reserving</span><span>FinOps</span><span>Fix-it Engineer</span></div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint">Next: a claims vendor resends an old file.</span><button class="big" id="b-live" disabled>Something goes wrong →</button></div>
+</section>
+
+<!-- 3 · Anomaly 1 -->
+<section class="scr story" id="s-dup" data-title="Data problem">
+  <div class="hd"><div class="kick">Step 3 · Surprise #1</div><h2>A vendor resends a claims file. MLR jumps overnight.</h2>
+    <p class="lede">Nothing about medical cost changed: 1,842 claims were counted twice. The agent tells a data problem from a cost problem, and fixes it with people in the loop.</p></div>
+  <div class="card flow"><ol id="f-dup"></ol></div>
+  <div class="side">
+    <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-dup">86.8%</div>
+      <div class="bar"><div class="bd" style="left:40%;width:20%"></div><div class="fl" style="left:20%"></div><div class="pin" id="p-dup" style="left:56.6%"></div></div>
+      <div class="band">Band 86–87% · floor 85%</div></div>
+    <div class="card links"><h4>See it for real</h4><div class="chips">
+      <a data-hot="1" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener"><i class="i-slack">S</i>Slack · cleanup approval</a>
+      <a data-hot="2" href="https://snowflakecomputing.atlassian.net/browse/COCD-8" target="_blank" rel="noopener"><i class="i-jira">J</i>Jira · data incident</a>
+      <a data-hot="3" href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls" target="_blank" rel="noopener"><i class="i-git">G</i>GitHub · code fix PR</a>
+      <a data-hot="4" href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions" target="_blank" rel="noopener"><i class="i-git">G</i>GitHub · CI/CD deploy</a>
+      <a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener"><i class="i-sf">❄</i>Snowflake · claims data</a>
+    </div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-dup"></span><button class="big" id="b-dup">Vendor resends the file</button></div>
+</section>
+
+<!-- 4 · Anomaly 2 -->
+<section class="scr story" id="s-spike" data-title="Cost problem">
+  <div class="hd"><div class="kick">Step 4 · Surprise #2</div><h2>A real cost spike from one provider.</h2>
+    <p class="lede">This time the data is clean. Outpatient infusion claims at one hospital system are up 27%. The agents price the options, and the fix happens upstream, in the UM application where the work really lives.</p></div>
+  <div class="card flow"><ol id="f-spike"></ol></div>
+  <div class="side">
+    <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-spike">86.8%</div>
+      <div class="bar"><div class="bd" style="left:40%;width:20%"></div><div class="fl" style="left:20%"></div><div class="pin" id="p-spike" style="left:56.6%"></div></div>
+      <div class="band">Band 86–87% · floor 85%</div></div>
+    <div class="card links"><h4>See it for real</h4><div class="chips">
+      <a data-hot="2" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener"><i class="i-slack">S</i>Slack · option approval</a>
+      <a data-hot="3" href="https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/" target="_blank" rel="noopener"><i class="i-um">U</i>UM application</a>
+      <a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener"><i class="i-sf">❄</i>Snowflake · MLR and options</a>
+      <a data-hot="4" href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener"><i class="i-slack">S</i>Slack · monitoring</a>
+    </div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-spike"></span><button class="big" id="b-spike">Run the February close</button></div>
+</section>
+
+<!-- 5 · Close -->
+<section class="scr" id="s-close" data-title="The loop">
+  <div><div class="kick">What changed</div><h1>From a meeting to results, without losing the thread.</h1>
+    <div class="loop"><span>Leaders discuss</span><em>→</em><span>Agent coins the goal</span><em>→</em><span>Leaders approve</span><em>→</em><span>Agents watch and route</span><em>→</em><span>People approve each fix</span><em>→</em><span>Systems of record change</span><em>→</em><span>Back to the next meeting</span></div>
+    <p class="lede" style="margin:0 auto">Three months later (simulated), MLR is back at 87.0% and savings are tracking the plan. Every decision is in Slack, every fix in Jira and GitHub, every number in Snowflake.</p>
+    <p style="margin-top:22px"><button class="ghost" id="restart">↺ Start the story again</button></p></div>
+</section>
+</main>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const T = [{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "start": 9.78, "end": 15.73}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74}, {"who": "me", "line": "Who keeps watch between our reviews?", "start": 38.19, "end": 40.6}, {"who": "ca", "line": "Our Chief of Staff agent. It watches MLR, routes the work to the right team, and checks with us in Slack. Nothing moves without our approval.", "start": 41.05, "end": 49.48}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.93, "end": 52.37}];
+  const WHO = {ca:"Elena Brooks · Chief Actuary", cfo:"Marcus Hale · CFO", vp:"Raj Patel · VP, MA Pricing", me:"Priya Nair · Head of Med Econ"};
+  const KEY = [0,3,5,7,9];               // the Chief Actuary's goal-setting lines
+
+  // ---------- theme: light by default ----------
+  const setTheme = t => { document.documentElement.dataset.theme = t; $("#theme").textContent = t === "dark" ? "☀ Light" : "☾ Dark"; };
+  $("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+  // ---------- screens (kept mounted, only hidden, so state survives) ----------
+  const SCR = $$(".scr"), done = new Set();
+  let cur = 0;
+  const steps = $("#steps");
+  SCR.forEach((s, i) => { const b = document.createElement("button"); b.textContent = (i + 1) + " · " + s.dataset.title; b.addEventListener("click", () => show(i)); steps.appendChild(b); });
+  function show(i) {
+    cur = Math.max(0, Math.min(SCR.length - 1, i));
+    SCR.forEach((s, k) => s.classList.toggle("on", k === cur));
+    [...steps.children].forEach((b, k) => { b.classList.toggle("on", k === cur); b.classList.toggle("done", done.has(k) && k !== cur); });
+    if (cur !== 0) $("#mv").pause();
+    if (cur === 1) runGoal(); if (cur === 2) runLive();
+  }
+  $$("[data-back]").forEach(b => b.addEventListener("click", () => show(cur - 1)));
+  document.addEventListener("keydown", e => { if (e.target.tagName === "VIDEO") return; if (e.key === "ArrowRight") show(cur + 1); if (e.key === "ArrowLeft") show(cur - 1); });
+
+  // ---------- meeting: transcript synced to the video ----------
+  const fmt = s => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  $("#trn").innerHTML = T.map((l, i) => `<li data-i="${i}" class="${KEY.includes(i) ? "key" : ""}"><span class="ts">${fmt(l.start)}</span><div><b>${WHO[l.who]}</b>${l.line}</div></li>`).join("");
+  const v = $("#mv");
+  $$("#trn li").forEach(li => li.addEventListener("click", () => { v.currentTime = T[+li.dataset.i].start; v.play(); }));
+  v.addEventListener("timeupdate", () => {
+    $("#trnclock").textContent = fmt(v.currentTime);
+    const i = T.findIndex(l => v.currentTime >= l.start - .05 && v.currentTime <= l.end + .4);
+    $$("#trn li").forEach((li, k) => { const on = k === i; if (on && !li.classList.contains("now")) li.scrollIntoView({block: "nearest", behavior: "smooth"}); li.classList.toggle("now", on); });
+  });
+  $("#go").addEventListener("click", () => { done.add(0); show(1); });
+
+  // ---------- a step-by-step flow helper (instant feedback, then paced reveal) ----------
+  function flow(ol, items) {
+    ol.innerHTML = items.map((it, i) => `<li><span class="dot">${i + 1}</span><b><span class="who ${it.k}">${it.w}</span>${it.t}</b><span>${it.d}</span></li>`).join("");
+    return [...ol.children];
+  }
+  function play(lis, from, to, ms, after) {
+    let i = from;
+    const tick = () => {
+      if (i > from) { lis[i - 1].classList.remove("live"); lis[i - 1].classList.add("done"); }
+      if (i > to) { after && after(); return; }
+      lis[i].classList.add("live"); i++; setTimeout(tick, ms);
+    };
+    tick();
+  }
+  const mlr = (id, val) => { const el = $("#k-" + id); el.textContent = val.toFixed(1) + "%"; el.className = "v " + (val >= 86 && val <= 87 ? "ok" : "bad");
+    $("#p-" + id).style.left = Math.max(2, Math.min(98, (val - 84) / 5 * 100)) + "%"; };
+  const hot = (scr, n) => $$(scr + " .chips a").forEach(a => a.classList.toggle("hot", a.dataset.hot === String(n)));
+
+  // ---------- 1 · goal ----------
+  const G = flow($("#f-goal"), [
+    {k: "agent", w: "Agent", t: "Reads the meeting transcript", d: "Eleven lines, four speakers. It keeps only the Chief Actuary's decisions."},
+    {k: "agent", w: "Agent", t: "Coins one goal", d: "MLR 86–87%, never below the 85% floor, options priced, nothing moves without approval."},
+    {k: "agent", w: "Agent", t: "Asks for approval in Slack", d: "The goal is a proposal until its owner confirms it."},
+    {k: "human", w: "Chief Actuary", t: "Approves the goal in Slack", d: "One reply: “approve”."},
+  ]);
+  let goalRun = false;
+  function runGoal() {
+    if (goalRun) return; goalRun = true;
+    $("#h-goal").textContent = "The agent is reading the meeting…";
+    play(G, 0, 2, 1300, () => { $("#goalcard").hidden = false; G[3].classList.add("live", "wait");
+      $("#h-goal").textContent = "Waiting on the Chief Actuary in Slack."; $("#b-goal").disabled = false; });
+    setTimeout(() => { $("#goalcard").hidden = false; }, 2700);
+  }
+  $("#b-goal").addEventListener("click", () => {
+    G[3].classList.remove("live", "wait"); G[3].classList.add("done");
+    $("#goalst").textContent = "Live · owned by the Chief of Staff agent"; $("#goalst").classList.add("live");
+    done.add(1); setTimeout(() => show(2), 700);
+  });
+
+  // ---------- 2 · live ----------
+  const L = flow($("#f-live"), [
+    {k: "agent", w: "Agent", t: "Logs the goal and starts watching", d: "MLR is checked after every month-end close."},
+    {k: "agent", w: "Agent", t: "Briefs the agent team", d: "Data Quality, Trend, Reserving, FinOps and Fix-it each know their part."},
+    {k: "sys", w: "Today", t: "MLR is 86.8%, inside the band", d: "Nothing to do. The agent stays quiet when nothing changes."},
+  ]);
+  let liveRun = false;
+  function runLive() {
+    if (liveRun) return; liveRun = true;
+    const r = $$("#roster span"); r[0].classList.add("on");
+    play(L, 0, 2, 1200, () => { $("#b-live").disabled = false; });
+    setTimeout(() => r.forEach(s => s.classList.add("on")), 1500);
+  }
+  $("#b-live").addEventListener("click", () => { done.add(2); show(3); });
+
+  // ---------- 3 · duplicate load ----------
+  const D = flow($("#f-dup"), [
+    {k: "sys", w: "Event", t: "Vendor resends September's claims file", d: "1,842 claim lines load a second time."},
+    {k: "agent", w: "Agent", t: "Notices MLR left the band", d: "88.4%, from a data problem alone. Routes it to Data Quality, not pricing."},
+    {k: "agent", w: "Data Quality", t: "Finds the duplicates and opens a Jira incident", d: "Recommends removing only the copies. The original file stays."},
+    {k: "human", w: "Data Steward", t: "Approves the cleanup in Slack", d: "Only then does anything change."},
+    {k: "agent", w: "Data Quality", t: "Cleans the data; MLR is back to 86.8%", d: "No pricing action needed."},
+    {k: "agent", w: "Fix-it", t: "Opens a code fix so it can't happen again", d: "A GitHub pull request that blocks repeat files."},
+    {k: "human", w: "Code owner", t: "Reviews and approves the PR", d: "A person signs off on every code change."},
+    {k: "sys", w: "CI/CD", t: "Deploys the fix to production", d: "The same file would now be rejected."},
+  ]);
+  let dupStage = 0;
+  mlr("dup", 86.83);
+  $("#h-dup").textContent = "Press to send the duplicate file.";
+  $("#b-dup").addEventListener("click", () => {
+    const b = $("#b-dup"); b.disabled = true;
+    if (dupStage === 0) { hot("#s-dup", 0); $("#h-dup").textContent = "The agents are working…";
+      play(D, 0, 2, 1200, () => { D[3].classList.add("live", "wait"); hot("#s-dup", 1); $("#h-dup").textContent = "Waiting on the Data Steward in Slack.";
+        b.textContent = "Data Steward approves the cleanup"; b.disabled = false; dupStage = 1; });
+      setTimeout(() => mlr("dup", 88.43), 1300); setTimeout(() => hot("#s-dup", 2), 2500); }
+    else if (dupStage === 1) { D[3].classList.remove("live", "wait"); D[3].classList.add("done");
+      play(D, 4, 5, 1200, () => { D[6].classList.add("live", "wait"); hot("#s-dup", 3); $("#h-dup").textContent = "Waiting on the code owner in GitHub.";
+        b.textContent = "Code owner approves the PR"; b.disabled = false; dupStage = 2; });
+      setTimeout(() => mlr("dup", 86.83), 500); }
+    else if (dupStage === 2) { D[6].classList.remove("live", "wait"); D[6].classList.add("done"); hot("#s-dup", 4);
+      play(D, 7, 7, 1300, () => { $("#h-dup").textContent = "Fixed today, and protected for tomorrow."; b.textContent = "Next: a real cost spike →"; b.disabled = false; dupStage = 3; }); }
+    else { done.add(3); show(4); }
+  });
+
+  // ---------- 4 · provider spike ----------
+  const P = flow($("#f-spike"), [
+    {k: "sys", w: "Event", t: "February close: infusion claims up 27% at one provider", d: "Every data check passes. This is real cost."},
+    {k: "agent", w: "Agent", t: "Flags the MLR risk and routes it", d: "88.7%. To Trend and Reserving, not Data Quality."},
+    {k: "agent", w: "Trend + Reserving", t: "Price four options in MLR points and dollars", d: "Best: steer infusions to lower-cost sites, about 2.4 points. One option would break the 85% floor, so it's refused."},
+    {k: "human", w: "Chief Actuary", t: "Approves the site-of-care option in Slack", d: "The decision stays with the leader."},
+    {k: "agent", w: "Agent", t: "Files it in the UM application", d: "Upstream, where utilization management really runs."},
+    {k: "human", w: "UM Director", t: "Accepts the policy in the UM application", d: "A human decision in the system of record."},
+    {k: "agent", w: "Agent", t: "Activates the policy and sets up monitoring", d: "Savings are checked against a 40/75/90% ramp every close."},
+  ]);
+  let spStage = 0;
+  mlr("spike", 86.83);
+  $("#h-spike").textContent = "Press to run the February close.";
+  $("#b-spike").addEventListener("click", () => {
+    const b = $("#b-spike"); b.disabled = true;
+    if (spStage === 0) { $("#h-spike").textContent = "The agents are pricing options…";
+      play(P, 0, 2, 1300, () => { P[3].classList.add("live", "wait"); hot("#s-spike", 2); $("#h-spike").textContent = "Waiting on the Chief Actuary in Slack.";
+        b.textContent = "Chief Actuary approves the option"; b.disabled = false; spStage = 1; });
+      setTimeout(() => mlr("spike", 88.66), 1300); }
+    else if (spStage === 1) { P[3].classList.remove("live", "wait"); P[3].classList.add("done");
+      play(P, 4, 4, 1200, () => { P[5].classList.add("live", "wait"); hot("#s-spike", 3); $("#h-spike").textContent = "Waiting on the UM Director in the UM application.";
+        b.textContent = "UM Director accepts"; b.disabled = false; spStage = 2; }); }
+    else if (spStage === 2) { P[5].classList.remove("live", "wait"); P[5].classList.add("done"); hot("#s-spike", 4);
+      play(P, 6, 6, 1300, () => { mlr("spike", 87.0); $("#h-spike").textContent = "Simulated: three closes later, MLR is back at 87.0%.";
+        b.textContent = "See the whole loop →"; b.disabled = false; spStage = 3; }); }
+    else { done.add(4); show(5); }
+  });
+
+  $("#restart").addEventListener("click", () => location.reload());
+  setTheme("light"); show(0);
+})();
+</script>
+</body>
+</html>

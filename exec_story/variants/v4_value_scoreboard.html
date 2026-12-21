@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="snowflake-source" content="cortex-agent-authored">
+<title>Goal-Driven Actuary · CFO Value Scoreboard</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#0d1b2a;--mut:#5b6b7d;--line:#dfe5ec;--acc:#1167b1;--sf:#29b5e8;--good:#0f8a4f;--warn:#c27a00;--bad:#c62828;--band:rgba(15,138,79,.12);--soft:#eef3f8;--shadow:0 1px 3px rgba(13,27,42,.08)}
+[data-theme=dark]{--bg:#0b1220;--card:#121c2e;--ink:#e8eef6;--mut:#9aabbf;--line:#24324a;--acc:#5aa9ff;--good:#3ccf86;--warn:#f0b341;--bad:#ff6b6b;--band:rgba(60,207,134,.14);--soft:#18243a;--shadow:none}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;height:100vh;overflow:hidden}
+a{color:var(--acc)}
+button{font:inherit;cursor:pointer}
+header{display:flex;align-items:center;gap:12px;padding:8px 18px;border-bottom:1px solid var(--line);background:var(--card)}
+header img{width:26px;height:26px}
+header h1{font-size:16px;margin:0;font-weight:700;letter-spacing:.2px}
+.tag{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+.sp{flex:1}
+.hbtn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:5px 10px;font-size:13px}
+.hbtn:hover{border-color:var(--acc)}
+.hbtn:disabled{opacity:.4;cursor:default}
+#stepper{display:flex;gap:4px}
+#stepper button{border:1px solid var(--line);background:var(--card);color:var(--mut);border-radius:6px;padding:4px 9px;font-size:12px}
+#stepper button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#stepper button.done{color:var(--ink)}
+#stepper button:disabled{opacity:.35;cursor:default}
+/* scoreboard */
+#scoreboard{display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr 1fr 1fr;gap:10px;padding:10px 18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.kpi .l{font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut);font-weight:600}
+.kpi .v{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:2px}
+.kpi .n{font-size:12px;color:var(--mut)}
+.kpi.flash{animation:fl .6s}
+@keyframes fl{0%{box-shadow:0 0 0 3px var(--acc)}100%{box-shadow:var(--shadow)}}
+#k-mlr .v.good{color:var(--good)}#k-mlr .v.warn{color:var(--warn)}#k-mlr .v.bad{color:var(--bad)}
+#k-mlr .chip{position:absolute;top:10px;right:12px;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;color:#fff}
+#k-dollar .v{color:var(--good)}
+/* main */
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:12px;padding:0 18px 12px;min-height:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-height:0;display:flex;flex-direction:column}
+#stage{position:relative}
+.pane{display:none;flex:1;min-height:0;flex-direction:column;padding:14px 16px}
+.pane.on{display:flex;animation:fi .3s}
+@keyframes fi{from{opacity:0}}
+.ptitle{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.ptitle h2{font-size:17px;margin:0}
+.ptitle span{font-size:12px;color:var(--mut)}
+#meeting-pane .mwrap{flex:1;display:grid;grid-template-columns:1.35fr 1fr;gap:14px;min-height:0}
+video{width:100%;border-radius:10px;background:#000;max-height:100%;object-fit:contain}
+.vbox{display:flex;flex-direction:column;justify-content:center;min-height:0}
+.lead{font-size:26px;font-weight:800;margin:10px 0 0;letter-spacing:-.3px}
+#tx{overflow:auto;min-height:0;padding-right:4px}
+.tl{display:flex;gap:10px;padding:7px 9px;border-radius:8px;cursor:pointer;border-left:3px solid transparent;font-size:13.5px;line-height:1.4}
+.tl:hover{background:var(--soft)}
+.tl.cur{background:var(--soft);border-left-color:var(--acc)}
+.tl.goal .who b{color:var(--acc)}
+.tl .who{flex:0 0 112px;font-size:11.5px;color:var(--mut)}
+.tl .who b{display:block;color:var(--ink);font-size:12.5px}
+#chart-pane svg{flex:1;width:100%;min-height:0}
+#chart-pane .legend{display:flex;gap:16px;font-size:12px;color:var(--mut);flex-wrap:wrap}
+.lg{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
+svg text{font-family:inherit}
+.ax{stroke:var(--line)}
+.axt{fill:var(--mut);font-size:13px}
+.flagt{font-size:12.5px;font-weight:700}
+/* rail */
+#rail{padding:14px 16px;gap:10px}
+.beatno{font-size:11.5px;text-transform:uppercase;letter-spacing:.7px;color:var(--acc);font-weight:700}
+#beat-title{font-size:21px;font-weight:800;margin:2px 0 0;line-height:1.2}
+#beat-plain{font-size:14px;color:var(--mut);line-height:1.45;margin:4px 0 0}
+#steps{flex:1;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:6px;padding-right:2px}
+.st{display:flex;gap:9px;font-size:13.5px;line-height:1.38;padding:7px 9px;border-radius:9px;border:1px solid var(--line)}
+.st .ic{flex:0 0 22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;color:#fff;background:var(--mut)}
+.st.agent .ic{background:var(--sf)}
+.st.gate .ic{background:var(--warn)}
+.st.now{border-color:var(--acc);background:var(--soft)}
+.st.pending{opacity:.45}
+.st a{font-size:12px;white-space:nowrap}
+.st small{display:block;color:var(--mut);font-size:12px}
+.goalcard{border:2px solid var(--acc);border-radius:10px;padding:9px 11px;font-size:13px;line-height:1.45;background:var(--soft)}
+.goalcard b{font-size:14px}
+table.opt{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
+table.opt td,table.opt th{padding:4px 5px;border-bottom:1px solid var(--line);text-align:left}
+table.opt th{color:var(--mut);font-weight:600;font-size:11.5px}
+table.opt tr.best td{color:var(--good);font-weight:700}
+table.opt tr.ref td{color:var(--bad);text-decoration:line-through}
+table.opt td.r{text-align:right;font-variant-numeric:tabular-nums}
+#next{border:0;border-radius:12px;padding:15px 16px;font-size:16px;font-weight:800;background:var(--acc);color:#fff;text-align:left;display:flex;align-items:center;gap:10px;min-height:62px;transition:transform .06s}
+#next:active{transform:scale(.98)}
+#next.gate{background:var(--warn);color:#1a1200}
+#next.busy{background:var(--soft);color:var(--mut);cursor:default}
+#next .who{display:block;font-size:11.5px;font-weight:600;opacity:.85;text-transform:uppercase;letter-spacing:.5px}
+#next-note{font-size:12px;color:var(--mut);min-height:16px}
+.spin{width:16px;height:16px;border:2px solid var(--mut);border-top-color:transparent;border-radius:50%;animation:sp 1s linear infinite;flex:0 0 16px}
+@keyframes sp{to{transform:rotate(360deg)}}
+footer{display:flex;gap:14px;align-items:center;padding:6px 18px;font-size:12px;color:var(--mut);border-top:1px solid var(--line);background:var(--card)}
+footer a{text-decoration:none}
+#summary-pane .loop{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
+#summary-pane .loop div{flex:1;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;background:var(--soft)}
+#summary-pane .loop b{display:block;font-size:15px;color:var(--acc)}
+#sum-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#sum-grid div{border:1px solid var(--line);border-radius:12px;padding:12px}
+#sum-grid .v{font-size:30px;font-weight:800}
+#sum-grid .l{font-size:12px;color:var(--mut)}
+#summary-pane svg{flex:1;min-height:160px;width:100%}
+@media (max-height:760px){.kpi .v{font-size:27px}.kpi{padding:7px 12px}#beat-title{font-size:18px}.lead{font-size:21px}#next{min-height:52px;padding:11px 14px}}
+</style>
+</head>
+<body>
+<header>
+  <img src="snowflake.png" alt="Snowflake">
+  <h1>The Goal-Driven Actuary · Value Scoreboard</h1>
+  <span class="tag">Illustrative story · synthetic data · $ on an illustrative $5B MA book</span>
+  <span class="sp"></span>
+  <button class="hbtn" id="back" type="button">◀ Back</button>
+  <div id="stepper"></div>
+  <button class="hbtn" id="fwd" type="button">Forward ▶</button>
+  <button class="hbtn" id="theme" type="button" aria-label="Toggle dark mode">☾ Dark</button>
+</header>
+
+<section id="scoreboard" aria-label="Value scoreboard">
+  <div class="kpi" id="k-mlr"><div class="l">MA MLR now</div><div class="v">–</div><div class="n" id="k-mlr-n">Target band 86–87% · floor 85%</div><span class="chip" id="k-mlr-chip"></span></div>
+  <div class="kpi" id="k-dollar"><div class="l">$ protected (annualized)</div><div class="v">$0M</div><div class="n">≈ $50M per MLR point · illustrative</div></div>
+  <div class="kpi" id="k-dec"><div class="l">Decisions by leaders</div><div class="v">0</div><div class="n">Goals &amp; policy calls</div></div>
+  <div class="kpi" id="k-appr"><div class="l">Human approvals</div><div class="v">0</div><div class="n">All in Slack / apps</div></div>
+  <div class="kpi" id="k-act"><div class="l">Agent actions</div><div class="v">0</div><div class="n">Routed, priced, filed</div></div>
+  <div class="kpi" id="k-time"><div class="l">Detection → fix</div><div class="v">–</div><div class="n" id="k-time-n">Latest surprise</div></div>
+</section>
+
+<main>
+  <section class="panel" id="stage">
+    <div class="pane" id="meeting-pane">
+      <div class="ptitle"><h2>Q1 priorities · leadership meeting</h2><span>Click any line to jump the recording</span></div>
+      <div class="mwrap">
+        <div class="vbox">
+          <video id="vid" src="meeting_recording.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video>
+          <p class="lead">Decisions are born from discussions.</p>
+        </div>
+        <div id="tx" aria-label="Transcript"></div>
+      </div>
+    </div>
+    <div class="pane" id="chart-pane">
+      <div class="ptitle"><h2>Medicare Advantage MLR, monthly close</h2><span id="chart-sub">Rolling 3-month · illustrative</span></div>
+      <svg id="chart" viewBox="0 0 1000 430" preserveAspectRatio="xMidYMid meet" role="img" aria-label="MLR over time"></svg>
+      <div class="legend"><span><i class="lg" style="background:var(--band)"></i>Target band 86–87%</span><span><i class="lg" style="background:var(--bad)"></i>85% CMS floor</span><span><i class="lg" style="background:var(--acc)"></i>Reported MLR</span><span><i class="lg" style="background:var(--warn)"></i>Misread (duplicate claims)</span></div>
+    </div>
+    <div class="pane" id="summary-pane">
+      <div class="ptitle"><h2>What a goal-driven enterprise delivered</h2><span>Illustrative story · synthetic data</span></div>
+      <div class="loop"><div><b>1 · Discuss</b>Leaders talk</div><div><b>2 · Goal</b>Agent coins it, leader approves</div><div><b>3 · Watch</b>Agent monitors every close</div><div><b>4 · Price</b>Options in MLR pts &amp; $</div><div><b>5 · Approve</b>Humans decide in Slack</div><div><b>6 · Act</b>Agents execute &amp; verify</div></div>
+      <div id="sum-grid"></div>
+      <svg id="chart2" viewBox="0 0 1000 300" preserveAspectRatio="xMidYMid meet" aria-label="MLR over time, full story"></svg>
+    </div>
+  </section>
+
+  <aside class="panel" id="rail">
+    <div><div class="beatno" id="beat-no">Beat 1 of 6</div><h3 id="beat-title"></h3><p id="beat-plain"></p></div>
+    <div id="steps"></div>
+    <div id="next-note"></div>
+    <button id="next" type="button"></button>
+  </aside>
+</main>
+
+<footer>
+  <span>Open live:</span>
+  <a href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener">Slack approvals</a>
+  <a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener">Slack agent office</a>
+  <a href="https://snowflakecomputing.atlassian.net/browse/COCD-8" target="_blank" rel="noopener">Jira incident</a>
+  <a href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls" target="_blank" rel="noopener">GitHub PRs</a>
+  <a href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions" target="_blank" rel="noopener">CI/CD</a>
+  <a href="https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/" target="_blank" rel="noopener">UM application</a>
+  <a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener">Snowflake</a>
+  <span class="sp"></span><span>Keys: → next · ← back · D theme</span>
+</footer>
+
+<script>
+(function(){
+const TRANSCRIPT=[{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "start": 9.78, "end": 15.73}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74}, {"who": "me", "line": "Who keeps watch between our reviews?", "start": 38.19, "end": 40.6}, {"who": "ca", "line": "Our Chief of Staff agent. It watches MLR, routes the work to the right team, and checks with us in Slack. Nothing moves without our approval.", "start": 41.05, "end": 49.48}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.93, "end": 52.37}];
+const WHO={ca:["Elena Brooks","Chief Actuary"],cfo:["Marcus Hale","CFO"],vp:["Raj Patel","VP MA Pricing"],me:["Priya Nair","Head of Med Econ"]};
+const GOAL_IDX=[0,3,5,7,9];
+const L={slackA:"https://snowflake.slack.com/archives/C0CSRM35MSB",slackO:"https://snowflake.slack.com/archives/C0CSRM36PK9",jira:"https://snowflakecomputing.atlassian.net/browse/COCD-8",pr:"https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls",act:"https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions",um:"https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/",sf:"https://ymb40475.snowflakecomputing.com/"};
+
+const BEATS=[
+ {t:"Decisions are born from discussions.",p:"Four leaders agree what matters before the Q1 close. Watch the Chief Actuary set the goal in her own words.",pane:"meeting"},
+ {t:"The agent turns talk into one goal",p:"Our Chief of Staff agent reads the meeting, writes a single measurable goal, and asks the Chief Actuary to approve it in Slack.",pane:"meeting"},
+ {t:"Goal live: MLR is in the band",p:"December close: MLR 86.8%, inside the 86–87% band. The agent now watches every close.",pane:"chart"},
+ {t:"Surprise 1: a 1.6-point false alarm",p:"A vendor resends a claims file. 1,842 claims are counted twice and MLR appears to jump 1.6 points. The agent catches it before anyone reprices.",pane:"chart"},
+ {t:"Surprise 2: a real cost spike",p:"February, clean data: outpatient infusion at one provider is up 27%. MLR 88.7%. The agent gets every option priced in MLR points and dollars.",pane:"chart"},
+ {t:"The scoreboard",p:"One goal, two surprises, every decision made by a human, every step executed by agents.",pane:"summary"}
+];
+// effects: mlr, pts (chart points), flags, dollars, dec, appr, act(auto for agent), time
+const S=[
+ {b:0,k:"gate",who:"Presenter",t:"What happens when we become a goal-driven enterprise?",d:"Turn this discussion into a goal."},
+ {b:1,k:"agent",t:"Chief of Staff agent reads the transcript",d:"Finds the five lines where the Chief Actuary sets direction."},
+ {b:1,k:"agent",t:"Coins ONE goal",d:"Band, floor, pricing rule and approval rule in one sentence.",goal:1},
+ {b:1,k:"agent",t:"Sends the goal to Slack for approval",d:"Posted to the approvals channel.",link:["Slack approvals",L.slackA]},
+ {b:1,k:"gate",who:"Elena Brooks · Chief Actuary",t:"Approve the goal in Slack",d:"Goal becomes live.",link:["Open Slack",L.slackA],e:{dec:1,appr:1}},
+ {b:2,k:"agent",t:"Goal live · December close: MLR 86.8%",d:"In band. Agent will check every monthly close.",e:{mlr:86.8,pts:[[0,86.7],[1,86.9],[2,86.8]]}},
+ {b:2,k:"gate",who:"Presenter",t:"Run the January close",d:"See what the agent sees."},
+ {b:3,k:"agent",t:"January close lands: MLR 88.4%?",d:"Out of band. A vendor resent a claims file.",e:{mlr:88.4,pts:[[3,88.4,"mis"]],flag:[3,"duplicate file",88.4]}},
+ {b:3,k:"agent",t:"Agent spots 1,842 claims counted twice",d:"A 1.6-pt misread ≈ $80M/yr of false alarm. Routed to Data Quality, not to pricing.",link:["Agent office",L.slackO]},
+ {b:3,k:"agent",t:"Jira incident opened for the data team",d:"Owner, evidence and impact in MLR points.",link:["Jira",L.jira]},
+ {b:3,k:"gate",who:"Data Steward",t:"Approve the duplicate-claims cleanup",d:"Approval in Slack.",link:["Open Slack",L.slackA],e:{appr:1}},
+ {b:3,k:"agent",t:"MLR restated: back to 86.8%",d:"False alarm avoided. ~$80M of needless repricing not triggered.",e:{mlr:86.8,pts:[[3,86.8]],flag:[3,"cleanup approved",86.8,1],time:["4 hrs","Duplicate file: detected → restated"]}},
+ {b:3,k:"agent",t:"Fix-it agent opens a GitHub pull request",d:"Blocks resent files from loading twice again.",link:["GitHub PRs",L.pr]},
+ {b:3,k:"gate",who:"Code owner",t:"Approve the pull request",d:"Human review before anything ships.",link:["GitHub PRs",L.pr],e:{appr:1}},
+ {b:3,k:"agent",t:"CI/CD tests and deploys the fix",d:"Checks pass; protection is live.",link:["GitHub Actions",L.act]},
+ {b:3,k:"gate",who:"Presenter",t:"Run the February close",d:"Clean data this time."},
+ {b:4,k:"agent",t:"February close: MLR 88.7%",d:"Clean data. Outpatient infusion claims at one provider up 27%.",e:{mlr:88.7,pts:[[4,88.7]],flag:[4,"provider spike",88.7]}},
+ {b:4,k:"agent",t:"Trend + Reserving agents price four options",d:"Each priced in MLR points and annual dollars.",opts:1},
+ {b:4,k:"agent",t:"One option would breach the 85% floor: refused",d:"The goal forbids it, so it never reaches the CFO's desk."},
+ {b:4,k:"gate",who:"Elena Brooks · Chief Actuary",t:"Approve: steer infusion to lower-cost sites",d:"≈ 2.4 MLR pts · lands 86.5% · ~$118M/yr.",link:["Open Slack",L.slackA],e:{dec:1,appr:1}},
+ {b:4,k:"agent",t:"Agent files the policy in the UM application",d:"Site-of-care policy drafted for Utilization Management.",link:["UM application",L.um]},
+ {b:4,k:"gate",who:"UM Director",t:"Accept the site-of-care policy",d:"In the UM application.",link:["UM application",L.um],e:{appr:1}},
+ {b:4,k:"agent",t:"Policy active · monitoring the ramp",d:"Adoption 40% → 75% → 90% over three closes.",e:{flag:[4,"site-of-care policy",88.7,1],pts:[[5,88.1,"",'40%'],[6,87.5,"",'75%'],[7,87.0,"",'90%']],mlr:87.0,usd:118,time:["3 closes","Provider spike: detected → back in band"]}},
+ {b:4,k:"gate",who:"Presenter",t:"Show the scoreboard",d:"Totals and the loop."},
+ {b:5,k:"agent",t:"Story complete",d:"MLR 87.0%, in band. Every change approved by a human."}
+];
+const MONTHS=["Oct","Nov","Dec","Jan","Feb","Mar","Apr","May"];
+const FIRST=BEATS.map((_,i)=>S.findIndex(s=>s.b===i));
+const LAST=BEATS.map((_,i)=>{let l=-1;S.forEach((s,j)=>{if(s.b===i)l=j});return l;});
+
+let frontier=0;   // index of next step to perform
+let viewBeat=0;   // beat on screen
+let timer=null;
+
+function stateAt(n){ // n steps completed
+ const st={mlr:null,pts:{},flags:[],usd:0,dec:0,appr:0,act:0,time:null};
+ for(let i=0;i<n;i++){const s=S[i],e=s.e||{};
+  if(s.k==="agent")st.act++;
+  if(e.mlr!=null)st.mlr=e.mlr;
+  (e.pts||[]).forEach(p=>{st.pts[p[0]]={v:p[1],mis:p[2]==="mis",lab:p[3]};});
+  if(e.flag)st.flags.push(e.flag);
+  if(e.flag&&e.flag[1]==="cleanup approved"){st.misOld=88.4;}
+  st.usd+=e.usd||0;st.dec+=e.dec||0;st.appr+=e.appr||0;if(e.time)st.time=e.time;}
+ return st;}
+
+// ---------- counters ----------
+const cur={mlr:0,usd:0,dec:0,appr:0,act:0};
+function tween(key,el,to,fmt){const from=cur[key];if(from===to){el.textContent=fmt(to);return;}
+ const card=el.closest(".kpi");card.classList.remove("flash");void card.offsetWidth;card.classList.add("flash");
+ const t0=performance.now(),D=700;cur[key]=to;
+ (function f(t){const k=Math.min(1,(t-t0)/D),e=1-Math.pow(1-k,3);el.textContent=fmt(from+(to-from)*e);if(k<1)requestAnimationFrame(f);})(t0);}
+function band(v){return v==null?"":v<85?"bad":(v>=86&&v<=87.05)?"good":(v<86?"warn":"bad")}
+function renderKPIs(st){
+ const mv=document.querySelector("#k-mlr .v"),chip=document.getElementById("k-mlr-chip");
+ if(st.mlr==null){mv.textContent="–";mv.className="v";chip.textContent="";chip.style.background="";}
+ else{tween("mlr",mv,st.mlr,v=>v.toFixed(1)+"%");const b=band(st.mlr);mv.className="v "+b;
+  chip.textContent=b==="good"?"IN BAND":"OUT OF BAND";chip.style.background=b==="good"?"var(--good)":"var(--bad)";}
+ tween("usd",document.querySelector("#k-dollar .v"),st.usd,v=>"$"+Math.round(v)+"M");
+ tween("dec",document.querySelector("#k-dec .v"),st.dec,v=>String(Math.round(v)));
+ tween("appr",document.querySelector("#k-appr .v"),st.appr,v=>String(Math.round(v)));
+ tween("act",document.querySelector("#k-act .v"),st.act,v=>String(Math.round(v)));
+ document.querySelector("#k-time .v").textContent=st.time?st.time[0]:"–";
+ document.getElementById("k-time-n").textContent=st.time?st.time[1]:"Latest surprise";}
+
+// ---------- chart ----------
+const NS="http://www.w3.org/2000/svg";
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function drawChart(svg,st,W,H){svg.innerHTML="";
+ const ml=62,mr=24,mt=56,mb=40,x=i=>ml+i*(W-ml-mr)/7,ymin=84,ymax=90,y=v=>mt+(ymax-v)*(H-mt-mb)/(ymax-ymin);
+ el("rect",{x:ml,y:y(87),width:W-ml-mr,height:y(86)-y(87),fill:"var(--band)"},svg);
+ for(let v=84;v<=90;v++){el("line",{x1:ml,x2:W-mr,y1:y(v),y2:y(v),class:"ax"},svg);const t=el("text",{x:ml-10,y:y(v)+4,"text-anchor":"end",class:"axt"},svg);t.textContent=v+"%";}
+ el("line",{x1:ml,x2:W-mr,y1:y(85),y2:y(85),stroke:"var(--bad)","stroke-width":2.5,"stroke-dasharray":"8 5"},svg);
+ const ft=el("text",{x:W-mr-4,y:y(85)-7,"text-anchor":"end",fill:"var(--bad)","font-size":13,"font-weight":700},svg);ft.textContent="85% CMS floor";
+ const bt=el("text",{x:W-mr-4,y:y(87)-7,"text-anchor":"end",fill:"var(--good)","font-size":13,"font-weight":700},svg);bt.textContent="Target band 86–87%";
+ MONTHS.forEach((m,i)=>{const t=el("text",{x:x(i),y:H-mb+24,"text-anchor":"middle",class:"axt"},svg);t.textContent=m;});
+ const idx=Object.keys(st.pts).map(Number).sort((a,b)=>a-b);
+ if(st.misOld){el("line",{x1:x(2),y1:y(86.8),x2:x(3),y2:y(88.4),stroke:"var(--warn)","stroke-width":2.5,"stroke-dasharray":"5 4"},svg);
+  el("circle",{cx:x(3),cy:y(88.4),r:6,fill:"var(--card)",stroke:"var(--warn)","stroke-width":2.5},svg);}
+ if(idx.length){const d=idx.map((i,k)=>(k?"L":"M")+x(i)+" "+y(st.pts[i].v)).join(" ");
+  const path=el("path",{d:d,fill:"none",stroke:"var(--acc)","stroke-width":3.5,"stroke-linejoin":"round"},svg);
+  idx.forEach(i=>{const p=st.pts[i],c=p.mis?"var(--warn)":"var(--acc)";el("circle",{cx:x(i),cy:y(p.v),r:6.5,fill:c,stroke:"var(--card)","stroke-width":2},svg);
+   const t=el("text",{x:x(i),y:y(p.v)+(p.v>=88?24:-13),"text-anchor":"middle","font-size":14,"font-weight":800,fill:"var(--ink)"},svg);t.textContent=p.v.toFixed(1)+"%";
+   if(p.lab){const r=el("text",{x:x(i),y:y(p.v)+26,"text-anchor":"middle","font-size":12,fill:"var(--mut)"},svg);r.textContent="adoption "+p.lab;}});
+  if(idx.some(i=>st.pts[i].mis)){path.setAttribute("stroke","var(--acc)");}}
+ // flags
+ const used={};st.flags.forEach(f=>{const i=f[0];used[i]=(used[i]||0)+1;const lvl=used[i]-1;
+  const fx=x(i)+(lvl?14:0),fy=mt-36+lvl*0;const top=8+lvl*24;
+  const col=f[1]==="duplicate file"||f[1]==="provider spike"?"var(--bad)":"var(--good)";
+  el("line",{x1:x(i),x2:x(i),y1:top+16,y2:y(f[2])-8,stroke:col,"stroke-width":1.5,"stroke-dasharray":"3 3"},svg);
+  const g=el("g",{},svg);const tx=el("text",{x:0,y:0,class:"flagt",fill:"#fff"},g);tx.textContent="⚑ "+f[1];
+  const w=f[1].length*7.4+28,anchorX=Math.min(Math.max(x(i)-w/2,ml),W-mr-w);
+  el("rect",{x:anchorX,y:top,width:w,height:20,rx:5,fill:col},svg);const tt=el("text",{x:anchorX+w/2,y:top+14.5,"text-anchor":"middle",class:"flagt",fill:"#fff"},svg);tt.textContent="⚑ "+f[1];g.remove();
+  void fx;void fy;});
+}
+
+// ---------- transcript ----------
+const tx=document.getElementById("tx"),vid=document.getElementById("vid");
+TRANSCRIPT.forEach((r,i)=>{const d=document.createElement("div");d.className="tl"+(GOAL_IDX.includes(i)?" goal":"");d.dataset.i=i;
+ d.innerHTML='<div class="who"><b></b></div><div class="ln"></div>';d.querySelector("b").textContent=WHO[r.who][0];d.querySelector(".who").append(WHO[r.who][1]);d.querySelector(".ln").textContent=r.line;
+ d.addEventListener("click",()=>{tx.querySelectorAll(".tl").forEach(x=>x.classList.remove("cur"));d.classList.add("cur");try{vid.currentTime=r.start+0.01;vid.play().catch(()=>{});}catch(e){}});tx.appendChild(d);});
+vid.addEventListener("timeupdate",()=>{const t=vid.currentTime;let k=-1;TRANSCRIPT.forEach((r,i)=>{if(t>=r.start-0.2&&t<=r.end+0.4)k=i;});if(k<0)return;
+ tx.querySelectorAll(".tl").forEach((x,i)=>{const on=i===k;if(on&&!x.classList.contains("cur"))x.scrollIntoView({block:"nearest"});x.classList.toggle("cur",on);});});
+
+// ---------- rail ----------
+const stepsEl=document.getElementById("steps"),nextBtn=document.getElementById("next"),note=document.getElementById("next-note");
+function goalCard(){const d=document.createElement("div");d.className="goalcard";d.innerHTML="<b>GOAL · Keep Medicare Advantage MLR between 86% and 87%.</b><br>Never below the 85% CMS floor. Every option priced in MLR points and dollars. Nothing changes without approval in Slack.";return d;}
+function optTable(){const t=document.createElement("table");t.className="opt";t.innerHTML='<tr><th>Option</th><th class="r">MLR pts</th><th class="r">Lands</th><th class="r">$/yr</th></tr>'+
+ '<tr class="best"><td>Steer infusion to lower-cost sites</td><td class="r">−2.4</td><td class="r">86.5%</td><td class="r">~$118M</td></tr>'+
+ '<tr><td>Tighter prior auth on infusion</td><td class="r">−1.1</td><td class="r">87.6%</td><td class="r">~$55M</td></tr>'+
+ '<tr><td>Renegotiate provider rates</td><td class="r">−0.8</td><td class="r">87.9%</td><td class="r">~$40M</td></tr>'+
+ '<tr class="ref"><td>Broad benefit cut</td><td class="r">−3.9</td><td class="r">84.8%</td><td class="r">refused</td></tr>';return t;}
+function renderRail(){const b=viewBeat;document.getElementById("beat-no").textContent="Beat "+(b+1)+" of 6";
+ document.getElementById("beat-title").textContent=BEATS[b].t;document.getElementById("beat-plain").textContent=BEATS[b].p;
+ stepsEl.innerHTML="";const done=Math.min(frontier,LAST[b]+1);
+ for(let i=FIRST[b];i<=LAST[b];i++){const s=S[i];if(s.k==="gate"&&s.who==="Presenter")continue;
+  const d=document.createElement("div");d.className="st "+s.k+(i<done?"":" pending")+(i===frontier?" now":"");
+  const ic=document.createElement("div");ic.className="ic";ic.textContent=s.k==="agent"?"AI":"✓";
+  const body=document.createElement("div");body.style.flex="1";const h=document.createElement("div");h.textContent=(s.k==="gate"?s.who+": ":"")+s.t;
+  const sm=document.createElement("small");sm.textContent=s.d;body.append(h,sm);
+  if(i<done&&s.goal)body.appendChild(goalCard());if(i<done&&s.opts)body.appendChild(optTable());
+  d.append(ic,body);if(s.link){const a=document.createElement("a");a.href=s.link[1];a.target="_blank";a.rel="noopener";a.textContent=s.link[0]+" ↗";d.appendChild(a);}
+  stepsEl.appendChild(d);}
+ const now=stepsEl.querySelector(".now")||stepsEl.querySelector(".st:not(.pending):last-of-type");if(now)now.scrollIntoView({block:"nearest"});
+ // next button
+ nextBtn.className="";note.textContent="";
+ if(b<beatOf(frontier)||frontier>=S.length){ if(frontier>=S.length&&b===5){nextBtn.textContent="↺ Restart story";nextBtn.dataset.act="restart";}
+  else{nextBtn.innerHTML="";nextBtn.textContent="Continue to beat "+(b+2)+" ▶";nextBtn.dataset.act="fwd";note.textContent="This beat is complete; progress is kept.";}}
+ else{const s=S[frontier];if(s.k==="gate"){nextBtn.className=s.who==="Presenter"?"":"gate";nextBtn.innerHTML='<span><span class="who"></span><span class="tt"></span></span>';
+   nextBtn.querySelector(".who").textContent=s.who==="Presenter"?"Next":"Human decision · "+s.who;nextBtn.querySelector(".tt").textContent=s.t;nextBtn.dataset.act="gate";
+   note.textContent=s.who==="Presenter"?"":"Agents are waiting. Nothing changes until a human approves.";}
+  else{nextBtn.className="busy";nextBtn.innerHTML='<span class="spin"></span><span></span>';nextBtn.lastChild.textContent="Agent working: "+s.t;nextBtn.dataset.act="busy";}}}
+function beatOf(n){return n>=S.length?5:S[n].b;}
+
+// ---------- render ----------
+function render(){const b=viewBeat;
+ const n=b<beatOf(frontier)?LAST[b]+1:frontier;const st=stateAt(n);
+ renderKPIs(st);
+ ["meeting","chart","summary"].forEach(p=>document.getElementById(p+"-pane").classList.toggle("on",BEATS[b].pane===p));
+ if(BEATS[b].pane!=="meeting"&&!vid.paused)vid.pause();
+ drawChart(document.getElementById("chart"),st,1000,430);
+ if(b===5){drawChart(document.getElementById("chart2"),st,1000,300);const g=document.getElementById("sum-grid");
+  g.innerHTML="";[["MLR at story end",st.mlr!=null?st.mlr.toFixed(1)+"%":"–","In the 86–87% band"],["$ protected (annualized)","$"+st.usd+"M","Infusion site-of-care policy · illustrative. Also caught: a 1.6-pt misread (~$80M) before anyone repriced"],["Floor breaches","0","One unsafe option refused automatically"],["Decisions by leaders",st.dec,"Goal + site-of-care policy"],["Human approvals",st.appr,"Every change gated"],["Agent actions",st.act,"Detect, route, price, file, deploy, monitor"]]
+  .forEach(r=>{const d=document.createElement("div");d.innerHTML='<div class="l"></div><div class="v"></div><div class="l"></div>';d.children[0].textContent=r[0];d.children[1].textContent=r[1];d.children[2].textContent=r[2];g.appendChild(d);});}
+ renderRail();renderStepper();}
+function renderStepper(){const sp=document.getElementById("stepper");const fb=beatOf(frontier);
+ if(!sp.children.length)BEATS.forEach((_,i)=>{const x=document.createElement("button");x.type="button";x.textContent=i+1;x.title=BEATS[i].t;x.addEventListener("click",()=>{if(i<=beatOf(frontier)){viewBeat=i;render();schedule();}});sp.appendChild(x);});
+ [...sp.children].forEach((x,i)=>{x.className=(i===viewBeat?"on":"")+(i<fb?" done":"");x.disabled=i>fb;});
+ document.getElementById("back").disabled=viewBeat===0;document.getElementById("fwd").disabled=viewBeat>=fb;}
+
+function schedule(){clearTimeout(timer);timer=null;
+ if(frontier<S.length&&S[frontier].k==="agent"&&viewBeat===beatOf(frontier)){timer=setTimeout(()=>{frontier++;follow();render();schedule();},1200);}}
+function follow(){viewBeat=beatOf(frontier);}
+function advance(){const a=nextBtn.dataset.act;
+ if(a==="gate"){frontier++;follow();render();schedule();}
+ else if(a==="fwd"){viewBeat=Math.min(viewBeat+1,beatOf(frontier));render();schedule();}
+ else if(a==="restart"){frontier=0;viewBeat=0;render();schedule();}}
+nextBtn.addEventListener("click",advance);
+document.getElementById("back").addEventListener("click",()=>{if(viewBeat>0){viewBeat--;render();schedule();}});
+document.getElementById("fwd").addEventListener("click",()=>{if(viewBeat<beatOf(frontier)){viewBeat++;render();schedule();}});
+const th=document.getElementById("theme");
+th.addEventListener("click",()=>{const d=document.documentElement.dataset.theme==="dark";document.documentElement.dataset.theme=d?"light":"dark";th.textContent=d?"☾ Dark":"☀ Light";});
+document.addEventListener("keydown",e=>{if(e.target.tagName==="VIDEO")return;if(e.key==="ArrowRight"&&nextBtn.dataset.act!=="busy")advance();else if(e.key==="ArrowLeft")document.getElementById("back").click();else if(e.key==="d"||e.key==="D")th.click();});
+window.__demo={get frontier(){return frontier},get viewBeat(){return viewBeat},steps:S.length};
+render();
+})();
+</script>
+</body>
+</html>

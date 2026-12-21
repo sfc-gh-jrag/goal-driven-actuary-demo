@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{width:1280px;height:720px;background:#1a1a1a;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;overflow:hidden}
+.top{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;background:#242424;font-size:14px;color:#ccc}
+.rec{display:flex;align-items:center;gap:8px;color:#fff;font-weight:600}.rec i{width:10px;height:10px;border-radius:50%;background:#e02828;animation:b 1.2s infinite}@keyframes b{50%{opacity:.3}}
+.strip{display:flex;gap:10px;padding:10px 18px;justify-content:center}
+.t{width:220px;height:124px;border-radius:10px;background:#2f2f2f;position:relative;display:flex;align-items:center;justify-content:center;border:3px solid transparent;transition:border-color .2s}
+.t.on{border-color:#2ecc40}.av{width:62px;height:62px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700}
+.t .n{position:absolute;left:8px;bottom:6px;font-size:12px;background:rgba(0,0,0,.55);padding:2px 7px;border-radius:4px}
+.main{margin:4px 18px 0;height:400px;border-radius:12px;background:#262626;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px}
+.main .av{width:150px;height:150px;font-size:58px}.main .av.talk{animation:p 1s infinite}@keyframes p{0%{box-shadow:0 0 0 0 rgba(46,204,64,.55)}100%{box-shadow:0 0 0 26px rgba(46,204,64,0)}}
+.main .who{font-size:22px;font-weight:600}.main .role{font-size:14px;color:#aaa;margin-top:-10px}
+.cc{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);max-width:1000px;width:max-content;text-align:center;background:rgba(0,0,0,.72);padding:8px 16px;border-radius:6px;font-size:19px;line-height:1.35}
+.cc:empty{display:none}
+.bar{position:absolute;bottom:0;left:0;right:0;height:62px;background:#1f1f1f;display:flex;align-items:center;justify-content:center;gap:34px;font-size:12px;color:#ddd}
+.bar span{display:flex;flex-direction:column;align-items:center;gap:4px}.bar b{font-size:18px}.leave{position:absolute;right:20px;background:#e02828;padding:8px 16px;border-radius:8px;font-weight:600}
+
+</style></head><body>
+<div class="top"><div class="rec"><i></i>Recording <span id="clk">00:00</span></div><div>Q1 MA Pricing Review</div><div>Speaker view</div></div>
+<div class="strip" id="strip"></div>
+<div class="main"><div class="av" id="mav"></div><div class="who" id="mwho"></div><div class="role" id="mrole"></div><div class="cc" id="cc"></div></div>
+<div class="bar"><span><b>🎙</b>Mute</span><span><b>📷</b>Video</span><span><b>👥</b>Participants</span><span><b>💬</b>Chat</span><span><b>⏺</b>Record</span><div class="leave">End</div></div>
+<script>
+const TL={"total": 53.61, "lines": [{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45, "wav": "audio/00/1-af_heart.wav"}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33, "wav": "audio/01/1-am_michael.wav"}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "tts": "Rolling three months, eighty-six point eight percent. Right inside the band our twenty twenty-seven bid assumes.", "start": 9.78, "end": 15.73, "wav": "audio/02/1-am_eric.wav"}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28, "wav": "audio/03/1-af_heart.wav"}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93, "wav": "audio/04/1-af_nicole.wav"}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66, "wav": "audio/05/1-af_heart.wav"}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01, "wav": "audio/06/1-am_michael.wav"}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74, "wav": "audio/07/1-af_heart.wav"}, {"who": "me", "line": "And when it does move, what do you need from us?", "start": 38.19, "end": 41.51, "wav": "audio/08/1-af_nicole.wav"}, {"who": "ca", "line": "Tell me what's driving it, a data problem or real cost. Bring me the options, and nothing changes until I've approved it.", "start": 41.96, "end": 49.27, "wav": "audio/09/1-af_heart.wav"}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.72, "end": 52.16, "wav": "audio/10/1-am_michael.wav"}]}, ICO="";
+const P={ca:["EB","Elena Brooks","Chief Actuary","#c0392b"],cfo:["MH","Marcus Hale","CFO","#2471a3"],vp:["RP","Raj Patel","VP, MA Pricing","#7d3c98"],me:["PN","Priya Nair","Head of Med Econ","#1e8449"]};
+const strip=document.getElementById("strip");
+for(const k of ["ca","cfo","vp","me"]){const p=P[k];const d=document.createElement("div");d.className="t";d.id="t-"+k;
+ d.innerHTML=`<div class="av" style="background:${p[3]}">${p[0]}</div><div class="n">${p[1]} · ${p[2]}</div>`;strip.appendChild(d);}
+window.T0=performance.now();
+function f(){const s=(performance.now()-window.T0)/1000;const m=Math.floor(s/60),ss=Math.floor(s-m*60);document.getElementById("clk").textContent=String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0");
+ const cur=TL.lines.find(l=>s>=l.start&&s<=l.end)||[...TL.lines].reverse().find(l=>s>l.end)||TL.lines[0];const talking=s>=cur.start&&s<=cur.end;
+ const p=P[cur.who];const a=document.getElementById("mav");a.textContent=p[0];a.style.background=p[3];a.classList.toggle("talk",talking);
+ document.getElementById("mwho").textContent=p[1];document.getElementById("mrole").textContent=p[2];
+ document.getElementById("cc").textContent=talking?cur.line:"";
+ for(const k in P){document.getElementById("t-"+k).classList.toggle("on",talking&&k===cur.who);}
+ requestAnimationFrame(f);}
+f();
+</script></body></html>

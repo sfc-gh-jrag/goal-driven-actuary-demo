@@ -20,7 +20,7 @@ import demo_ops as d  # noqa: E402
 CH = "C0CSRM35MSB"
 APPROVERS = set(os.environ.get("GD_APPROVER", "U06SVUSNE72").split(","))  # comma list; tests add the Slack app user
 BOT = "gd-demo-chief-of-staff"
-POLL = int(os.environ.get("POLL", "15"))
+POLL = int(os.environ.get("POLL", "5"))  # was 15: approvals show sooner
 # Exact verbs only: the bots post as Jeevan too, and their acks ("Approved", "Rejected") must not re-trigger.
 VERB = re.compile(r"^\s*(approve|confirm|reject|hold|adjust)\b", re.I)
 # Slack style guide asks "Reply approve or hold"; the meeting-notes opening asks "confirm". Map them to the core verbs.

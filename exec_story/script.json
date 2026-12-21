@@ -1,0 +1,47 @@
+[
+ {
+  "who": "ca",
+  "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR."
+ },
+ {
+  "who": "cfo",
+  "line": "Where are we today?"
+ },
+ {
+  "who": "vp",
+  "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.",
+  "tts": "Rolling three months, eighty-six point eight percent. Right inside the band our twenty twenty-seven bid assumes."
+ },
+ {
+  "who": "ca",
+  "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid."
+ },
+ {
+  "who": "me",
+  "line": "And the floor?"
+ },
+ {
+  "who": "ca",
+  "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate."
+ },
+ {
+  "who": "cfo",
+  "line": "If it moves, how fast do we hear about it?"
+ },
+ {
+  "who": "ca",
+  "line": "The same week. And every option comes to me priced, in MLR points and in dollars."
+ },
+ {
+  "who": "me",
+  "line": "And when it does move, what do you need from us?"
+ },
+ {
+  "who": "ca",
+  "line": "Tell me what's driving it, a data problem or real cost. Bring me the options, and nothing changes until I've approved it."
+ },
+ {
+  "who": "cfo",
+  "line": "Agreed. Let's make that the goal."
+ }
+]

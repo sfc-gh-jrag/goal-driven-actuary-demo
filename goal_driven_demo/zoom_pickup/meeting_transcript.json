@@ -1,0 +1,72 @@
+{
+ "source": "meeting-transcript",
+ "meeting_topic": "Q1 MA Pricing Review",
+ "note": "The same 11 lines the audience hears in the meeting recording (exec_story/transcript.json). Synthetic meeting.",
+ "attendees": [
+  "Elena Brooks, Chief Actuary",
+  "Marcus Hale, CFO",
+  "Raj Patel, VP MA Pricing",
+  "Priya Nair, Head of Medical Economics"
+ ],
+ "lines": [
+  {
+   "n": 1,
+   "speaker": "Elena Brooks, Chief Actuary",
+   "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR."
+  },
+  {
+   "n": 2,
+   "speaker": "Marcus Hale, CFO",
+   "line": "Where are we today?"
+  },
+  {
+   "n": 3,
+   "speaker": "Raj Patel, VP MA Pricing",
+   "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes."
+  },
+  {
+   "n": 4,
+   "speaker": "Elena Brooks, Chief Actuary",
+   "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.",
+   "traced_to": "G1: MA MLR 86-87%"
+  },
+  {
+   "n": 5,
+   "speaker": "Priya Nair, Head of Medical Economics",
+   "line": "And the floor?"
+  },
+  {
+   "n": 6,
+   "speaker": "Elena Brooks, Chief Actuary",
+   "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.",
+   "traced_to": "G1 guardrail: 85% CMS floor"
+  },
+  {
+   "n": 7,
+   "speaker": "Marcus Hale, CFO",
+   "line": "If it moves, how fast do we hear about it?"
+  },
+  {
+   "n": 8,
+   "speaker": "Elena Brooks, Chief Actuary",
+   "line": "The same week. And every option comes to me priced, in MLR points and in dollars.",
+   "traced_to": "G1 guardrail: options priced in MLR pts and $"
+  },
+  {
+   "n": 9,
+   "speaker": "Priya Nair, Head of Medical Economics",
+   "line": "And when it does move, what do you need from us?"
+  },
+  {
+   "n": 10,
+   "speaker": "Elena Brooks, Chief Actuary",
+   "line": "Tell me what's driving it, a data problem or real cost. Bring me the options, and nothing changes until I've approved it.",
+   "traced_to": "G1 guardrail: say what drives a move (data problem or real cost); nothing changes without the Chief Actuary's approval"
+  },
+  {
+   "n": 11,
+   "speaker": "Marcus Hale, CFO",
+   "line": "Agreed. Let's make that the goal."
+  }
+ ]
+}

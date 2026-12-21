@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Goal-Driven Enterprise · Boardroom keynote</title>
+<style>
+:root{--bg:#f4f6fa;--bg2:#e9eef6;--card:#ffffff;--ink:#0b1626;--mut:#53647a;--line:#dbe2ec;--acc:#1aa6dc;--acc2:#0d4f7a;--ok:#178a4a;--bad:#c93636;--warn:#b7790b;--glow:rgba(26,166,220,.16);--sh:0 14px 40px rgba(14,38,70,.10)}
+[data-theme=dark]{--bg:#070d17;--bg2:#0e1828;--card:#111d2f;--ink:#eef4fc;--mut:#9db0c8;--line:#22324b;--acc:#3cc4f2;--acc2:#7fd6f7;--ok:#3ccf7d;--bad:#ff6b6b;--warn:#f2b33d;--glow:rgba(60,196,242,.14);--sh:0 14px 40px rgba(0,0,0,.45)}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}
+body{background:radial-gradient(1200px 700px at 85% -10%,var(--glow),transparent 60%),linear-gradient(180deg,var(--bg),var(--bg2));color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;display:flex;flex-direction:column;transition:background .3s,color .3s}
+header{display:flex;align-items:center;gap:14px;padding:1.2vh 2.4vw;z-index:5}
+header img{width:28px;height:28px}
+header .t{font-weight:700;font-size:15px;letter-spacing:.01em}
+header .tag{font-size:11.5px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:3px 10px;letter-spacing:.04em;text-transform:uppercase}
+.dots{margin-left:auto;display:flex;gap:8px;align-items:center}
+.dots button{width:30px;height:6px;border-radius:9px;border:0;background:var(--line);cursor:pointer;padding:0;transition:background .2s,width .2s}
+.dots button.on{background:var(--acc);width:54px}.dots button.seen{background:color-mix(in srgb,var(--acc) 45%,var(--line))}
+.tg{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+main{flex:1;min-height:0;position:relative}
+.scr{position:absolute;inset:0;padding:1vh 3.2vw 2.4vh;display:grid;visibility:hidden;opacity:0;transform:translateY(14px);transition:opacity .45s ease,transform .45s ease,visibility 0s .45s;pointer-events:none}
+.scr.on{visibility:visible;opacity:1;transform:none;transition:opacity .45s ease,transform .45s ease;pointer-events:auto}
+.kick{font-size:clamp(12px,1.05vw,15px);letter-spacing:.2em;text-transform:uppercase;font-weight:700;color:var(--acc2)}
+h1{font-size:clamp(34px,4.6vw,72px);line-height:1.02;letter-spacing:-.035em;margin:.6vh 0 1vh;font-weight:800}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc2),var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:clamp(15px,1.35vw,21px);color:var(--mut);margin:0;max-width:52ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--sh)}
+.big{border:0;border-radius:16px;padding:1.6vh 2vw;font:inherit;font-size:clamp(15px,1.3vw,20px);font-weight:700;color:#fff;background:linear-gradient(135deg,#0d4f7a,#1aa6dc);cursor:pointer;box-shadow:0 12px 30px rgba(13,79,122,.32);transition:transform .08s,filter .08s}
+.big:active,.big.press{transform:scale(.96);filter:brightness(1.15)}
+.big[hidden]{display:none}
+.big.gate{background:linear-gradient(135deg,#9a6100,#e3a21a);box-shadow:0 12px 30px rgba(170,110,0,.35);animation:gp 1.6s infinite}
+@keyframes gp{50%{box-shadow:0 12px 40px rgba(227,162,26,.6)}}
+/* links */
+.links{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.links span{font-size:12px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase;font-weight:700;margin-right:4px}
+.links a{font-size:13px;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;transition:border-color .2s,background .2s}
+.links a:hover,.links a.hot{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--card))}
+.links a::after{content:" ↗";color:var(--mut)}
+/* meeting */
+#s0{grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:1.6vh 2.2vw}
+#s0 .hd{grid-column:1/-1;display:flex;align-items:flex-end;justify-content:space-between;gap:2vw}
+#s0 h1{margin:0}
+.vid{padding:10px;min-height:0;display:flex}
+.vid video{width:100%;height:100%;object-fit:contain;border-radius:14px;background:#000;display:block}
+.trn{padding:1.6vh 1vw 1vh 1.2vw;display:flex;flex-direction:column;min-height:0}
+.trn .th{display:flex;justify-content:space-between;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);font-weight:700;margin-bottom:.8vh}
+.trn ol{list-style:none;margin:0;padding:0 4px 0 0;overflow:auto;flex:1}
+.trn li{display:grid;grid-template-columns:40px 1fr;gap:6px;padding:.75vh 8px;border-radius:10px;cursor:pointer;color:var(--mut);font-size:clamp(13px,1.02vw,15.5px);border-left:3px solid transparent;transition:background .15s,color .15s}
+.trn li:hover{background:color-mix(in srgb,var(--acc) 7%,transparent)}
+.trn li .ts{font-variant-numeric:tabular-nums;font-size:11.5px;padding-top:3px}
+.trn li b{color:var(--ink);font-size:12.5px;display:block}
+.trn li.key{border-left-color:color-mix(in srgb,var(--acc) 55%,transparent)}
+.trn li.key b::after{content:"GOAL-SETTING";font-size:9.5px;letter-spacing:.1em;color:var(--acc2);margin-left:8px;font-weight:800}
+.trn li.now{background:color-mix(in srgb,var(--acc) 17%,transparent);color:var(--ink)}
+.foot{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:2vw}
+/* story screens */
+.story{grid-template-columns:minmax(0,1.08fr) minmax(360px,.92fr);grid-template-rows:minmax(0,1fr) auto;gap:2vh 3vw}
+.hero{display:flex;flex-direction:column;justify-content:center;min-height:0}
+.num{display:flex;align-items:baseline;gap:1.2vw;margin:1.4vh 0 .4vh}
+.num .v{font-size:clamp(84px,11.5vw,188px);font-weight:800;letter-spacing:-.05em;line-height:.9;font-variant-numeric:tabular-nums;transition:color .5s}
+.num .v.ok{color:var(--ok)}.num .v.bad{color:var(--bad)}
+.num .u{font-size:clamp(14px,1.2vw,18px);color:var(--mut);font-weight:600;max-width:16ch;line-height:1.25}
+.gauge{position:relative;height:16px;border-radius:99px;background:var(--line);margin:2.2vh 0 3.4vh;max-width:640px}
+.gauge .band{position:absolute;top:0;bottom:0;border-radius:99px;background:color-mix(in srgb,var(--ok) 55%,transparent)}
+.gauge .floor{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--bad);border-radius:2px}
+.gauge .pin{position:absolute;top:50%;width:26px;height:26px;border-radius:50%;background:var(--card);border:4px solid var(--ink);transform:translate(-50%,-50%);transition:left .9s cubic-bezier(.2,.8,.2,1)}
+.gauge .lb{position:absolute;top:22px;font-size:11.5px;color:var(--mut);transform:translateX(-50%);white-space:nowrap;font-weight:600}
+.flow{padding:2vh 1.6vw;overflow:auto;min-height:0;display:flex;flex-direction:column}
+.flow .fh{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700;margin-bottom:1vh;display:flex;justify-content:space-between}
+.flow ol{list-style:none;margin:0;padding:0;position:relative;flex:1;display:flex;flex-direction:column;justify-content:space-evenly}
+.flow li{position:relative;padding:.7vh 0 .7vh 46px;opacity:.3;transition:opacity .35s,transform .35s;transform:translateX(6px)}
+.flow li::before{content:"";position:absolute;left:14px;top:0;bottom:0;width:2px;background:var(--line)}
+.flow li:first-child::before{top:50%}.flow li:last-child::before{bottom:50%}
+.flow li .d{position:absolute;left:2px;top:50%;margin-top:-13px;width:26px;height:26px;border-radius:50%;background:var(--card);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:var(--mut)}
+.flow li.live,.flow li.done{opacity:1;transform:none}
+.flow li.live .d{border-color:var(--acc);color:var(--acc2);animation:pl 1.1s infinite}
+.flow li.wait .d{background:var(--warn);border-color:var(--warn);color:#fff}
+.flow li.done .d{background:var(--ok);border-color:var(--ok);color:#fff}
+@keyframes pl{0%{box-shadow:0 0 0 0 rgba(26,166,220,.55)}100%{box-shadow:0 0 0 12px rgba(26,166,220,0)}}
+.flow li b{display:block;font-size:clamp(14px,1.12vw,17px);line-height:1.25}
+.flow li span.s{color:var(--mut);font-size:clamp(12px,.95vw,14px);display:block}
+.who{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;padding:2px 8px;border-radius:999px;margin-right:7px;vertical-align:2px}
+.who.a{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc2)}
+.who.h{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+[data-theme=light] .who.h{color:#7d5200}
+.who.e{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.who.s{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.bar{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:2vw;min-height:58px}
+.status{font-size:clamp(14px,1.15vw,17px);color:var(--mut);font-weight:600}
+.status::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--acc);margin-right:9px;vertical-align:1px;animation:pl 1.1s infinite}
+.status.idle::before{animation:none;background:var(--ok)}
+.status.wait::before{background:var(--warn)}
+.reveal{opacity:0;transform:translateY(10px);transition:opacity .5s,transform .5s;pointer-events:none}
+.reveal.in{opacity:1;transform:none;pointer-events:auto}
+/* goal card */
+.goal{padding:1.8vh 1.6vw;margin-top:1.4vh;max-width:640px;border-left:6px solid var(--acc)}
+.goal .gl{font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:800;color:var(--mut);display:flex;justify-content:space-between}
+.goal .gl i{font-style:normal;color:var(--warn)}.goal .gl i.live{color:var(--ok)}
+.goal .gt{font-size:clamp(20px,2vw,32px);font-weight:800;letter-spacing:-.02em;margin:.4vh 0}
+.goal ul{margin:0;padding-left:20px;color:var(--mut);font-size:clamp(13px,1.05vw,16px)}
+/* team */
+.team{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2vh .8vw;margin-top:1.6vh;max-width:700px}
+.team div{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:1.2vh .9vw;opacity:.35;transition:opacity .4s,border-color .4s,transform .4s;transform:scale(.97)}
+.team div.on{opacity:1;border-color:var(--acc);transform:none}
+.team b{display:block;font-size:clamp(13px,1.05vw,16px)}.team small{color:var(--mut);font-size:clamp(11px,.85vw,13px)}
+/* options */
+.opts{display:grid;gap:.8vh;margin-top:1.2vh;max-width:680px}
+.opt{display:grid;grid-template-columns:1fr auto auto;gap:1vw;align-items:center;padding:1vh 1vw;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:clamp(13px,1vw,15.5px)}
+.opt .p{font-weight:800;font-variant-numeric:tabular-nums}.opt .m{color:var(--mut);font-variant-numeric:tabular-nums}
+.opt.best{border-color:var(--ok);box-shadow:inset 4px 0 0 var(--ok)}
+.opt.no{opacity:.75;box-shadow:inset 4px 0 0 var(--bad)}.opt.no .t{text-decoration:line-through}
+.pill{font-size:10px;font-weight:800;letter-spacing:.08em;padding:2px 7px;border-radius:99px;margin-left:6px;vertical-align:1px}
+.pill.g{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.pill.r{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.ramp{display:flex;gap:.8vw;margin-top:1.2vh}
+.ramp div{flex:1;max-width:150px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:.8vh .8vw;font-size:12.5px;color:var(--mut)}
+.ramp b{display:block;font-size:clamp(18px,1.6vw,24px);color:var(--ink)}
+/* loop */
+#s5{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1fr) auto;gap:2vh 3vw}
+.loop{position:relative;min-height:0}
+.loop svg{position:absolute;inset:0;width:100%;height:100%}
+.loop .n{position:absolute;width:31%;transform:translate(-50%,-50%);text-align:center;padding:1.4vh .8vw;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh);transition:border-color .4s,transform .4s;font-size:clamp(13px,1.1vw,17px)}
+.loop .n b{display:block;font-size:clamp(15px,1.35vw,21px);letter-spacing:-.01em}
+.loop .n small{color:var(--mut)}
+.loop .n.on{border-color:var(--acc);transform:translate(-50%,-50%) scale(1.06);box-shadow:0 0 0 6px var(--glow),var(--sh)}
+.loop .n .k{display:inline-block;width:24px;height:24px;line-height:24px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;font-weight:800;margin-bottom:4px}
+.loop .n.hm .k{background:var(--warn)}
+.loop .c{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center}
+.loop .c img{width:56px;height:56px}.loop .c div{font-weight:800;font-size:clamp(14px,1.2vw,18px);margin-top:4px}.loop .c small{color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1vw;margin-top:3vh;max-width:640px}
+.stats div{border-top:3px solid var(--acc);padding-top:1vh}
+.stats b{display:block;font-size:clamp(28px,3.2vw,50px);font-weight:800;letter-spacing:-.03em;line-height:1}
+.stats small{color:var(--mut);font-size:clamp(12px,.95vw,14px)}
+/* nav flash */
+.flash{position:fixed;top:0;bottom:0;width:90px;pointer-events:none;opacity:0;z-index:9;transition:opacity .3s}
+.flash.l{left:0;background:linear-gradient(90deg,var(--glow),transparent)}.flash.r{right:0;background:linear-gradient(270deg,var(--glow),transparent)}
+.flash.go{opacity:1;transition:none}
+@media (max-height:760px){.flow li{padding:.45vh 0 .45vh 44px}.team div{padding:.8vh .7vw}}
+</style>
+</head>
+<body>
+<header>
+  <img src="snowflake.png" alt="Snowflake">
+  <span class="t">The Goal-Driven Enterprise</span>
+  <span class="tag">Illustrative story · synthetic data</span>
+  <nav class="dots" id="dots" aria-label="Screens"></nav>
+  <button class="tg" id="theme" type="button">☾ Dark</button>
+</header>
+<main>
+
+<!-- 1 meeting -->
+<section class="scr" id="s0">
+  <div class="hd">
+    <div><div class="kick">Monday · leadership meeting</div>
+    <h1>Decisions are born from <em>discussions.</em></h1></div>
+    <p class="lede" style="max-width:38ch">Four leaders, 54 seconds. Watch the Chief Actuary set the goal out loud.</p>
+  </div>
+  <div class="card vid"><video id="mv" src="meeting_recording.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video></div>
+  <div class="card trn"><div class="th"><span>Live transcript</span><span id="clock">0:00</span></div><ol id="trn"></ol></div>
+  <div class="foot">
+    <div class="links"><span>See it for real</span><a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener">Slack agent office</a></div>
+    <button class="big" id="go" type="button">What happens when we become a goal-driven enterprise? →</button>
+  </div>
+</section>
+
+<!-- 2 goal -->
+<section class="scr story" id="s1">
+  <div class="hero">
+    <div class="kick">Step 1 · From talk to a goal</div>
+    <h1>One meeting.<br><em>One goal.</em></h1>
+    <p class="lede">The Chief of Staff agent turns five sentences from the Chief Actuary into a goal the whole company can act on.</p>
+    <div class="card goal reveal" data-at="2">
+      <div class="gl"><span>Goal · owner: Chief Actuary</span><i id="gst">Awaiting approval in Slack</i></div>
+      <div class="gt">Keep Medicare Advantage MLR between 86% and 87%</div>
+      <ul><li>Never below 85%, the CMS floor</li><li>Every option priced in MLR points and dollars</li><li>Nothing changes without approval in Slack</li></ul>
+    </div>
+  </div>
+  <div class="card flow"><div class="fh"><span>What the agent does</span><span class="cnt"></span></div><ol></ol></div>
+  <div class="bar"><span class="status"></span>
+    <div class="links"><span>See it for real</span><a data-k="slack" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener">Slack approvals</a><a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener">Slack agent office</a></div>
+    <button class="big act" type="button" hidden></button></div>
+</section>
+
+<!-- 3 live -->
+<section class="scr story" id="s2">
+  <div class="hero">
+    <div class="kick">Step 2 · The goal is live</div>
+    <h1>A team that <em>never stops watching.</em></h1>
+    <div class="num"><span class="v ok" data-mlr>86.8%</span><span class="u">Medicare Advantage MLR, rolling 3 months</span></div>
+    <div class="gauge"></div>
+    <div class="team">
+      <div><b>Chief of Staff</b><small>Owns the goal, routes work</small></div>
+      <div><b>Data Quality</b><small>Is the data right?</small></div>
+      <div><b>Trend Analyst</b><small>Is cost really moving?</small></div>
+      <div><b>Reserving</b><small>Prices the options</small></div>
+      <div><b>FinOps</b><small>Keeps compute cost honest</small></div>
+      <div><b>Fix-it Engineer</b><small>Fixes root causes in code</small></div>
+    </div>
+  </div>
+  <div class="card flow"><div class="fh"><span>What the agents do</span><span class="cnt"></span></div><ol></ol></div>
+  <div class="bar"><span class="status"></span>
+    <div class="links"><span>See it for real</span><a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener">Slack agent office</a><a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener">Snowflake</a></div>
+    <button class="big act" type="button" hidden></button></div>
+</section>
+
+<!-- 4 duplicate -->
+<section class="scr story" id="s3">
+  <div class="hero">
+    <div class="kick">Surprise 1 · Bad data, not bad cost</div>
+    <h1>1,842 claims <em>counted twice.</em></h1>
+    <div class="num"><span class="v ok" data-mlr>86.8%</span><span class="u">MLR, as reported after the vendor file loads</span></div>
+    <div class="gauge"></div>
+    <p class="lede">A vendor resends a claims file. On paper, cost jumps. The agent knows a data problem needs a data fix, not a pricing decision.</p>
+  </div>
+  <div class="card flow"><div class="fh"><span>Who does what</span><span class="cnt"></span></div><ol></ol></div>
+  <div class="bar"><span class="status"></span>
+    <div class="links"><span>See it for real</span><a data-k="jira" href="https://snowflakecomputing.atlassian.net/browse/COCD-8" target="_blank" rel="noopener">Jira</a><a data-k="slack" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener">Slack approvals</a><a data-k="pr" href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls" target="_blank" rel="noopener">GitHub PRs</a><a data-k="ci" href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions" target="_blank" rel="noopener">GitHub Actions</a></div>
+    <button class="big act" type="button" hidden></button></div>
+</section>
+
+<!-- 5 spike -->
+<section class="scr story" id="s4">
+  <div class="hero">
+    <div class="kick">Surprise 2 · Real cost, clean data</div>
+    <h1>Infusion claims <em>up 27%.</em></h1>
+    <div class="num"><span class="v ok" data-mlr>86.8%</span><span class="u" data-cap>MLR after the February close</span></div>
+    <div class="gauge"></div>
+    <div class="opts reveal" data-at="2">
+      <div class="opt best"><span class="t">Steer infusions to lower-cost sites<span class="pill g">BEST</span></span><span class="p">−2.4 pts</span><span class="m">≈ $38M · lands 86.5%</span></div>
+      <div class="opt"><span class="t">Tighten prior authorization for infusions</span><span class="p">−1.1 pts</span><span class="m">≈ $17M · 87.6%</span></div>
+      <div class="opt"><span class="t">Renegotiate the provider's infusion rates</span><span class="p">−0.8 pts</span><span class="m">≈ $13M · 87.9%</span></div>
+      <div class="opt no"><span class="t">Cut the infusion benefit</span><span class="pill r">REFUSED</span><span class="p">−4.0 pts</span><span class="m">84.7% · below the 85% floor</span></div>
+    </div>
+    <div class="ramp reveal" data-at="7"><div><b>40%</b>savings, close 1</div><div><b>75%</b>savings, close 2</div><div><b>90%</b>savings, close 3</div></div>
+  </div>
+  <div class="card flow"><div class="fh"><span>Who does what</span><span class="cnt"></span></div><ol></ol></div>
+  <div class="bar"><span class="status"></span>
+    <div class="links"><span>See it for real</span><a data-k="slack" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener">Slack approvals</a><a data-k="um" href="https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/" target="_blank" rel="noopener">UM application</a><a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener">Snowflake</a></div>
+    <button class="big act" type="button" hidden></button></div>
+</section>
+
+<!-- 6 loop -->
+<section class="scr" id="s5">
+  <div class="hero">
+    <div class="kick">The loop</div>
+    <h1>Leaders decide.<br>Agents keep the goal <em>true.</em></h1>
+    <p class="lede">Every fix had a human approval. Every change landed in the system where the work really lives. Then the story goes back to the next meeting.</p>
+    <div class="stats">
+      <div><b>2</b><small>surprises caught the same week</small></div>
+      <div><b>4</b><small>human approvals, each in one click</small></div>
+      <div><b>0</b><small>changes made without approval</small></div>
+    </div>
+  </div>
+  <div class="loop" id="loop">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><ellipse cx="50" cy="50" rx="34" ry="36" fill="none" stroke="var(--line)" stroke-width=".5" stroke-dasharray="1.4 1.4" vector-effect="non-scaling-stroke"/></svg>
+    <div class="c"><img src="snowflake.png" alt="Snowflake"><div>Goal-driven</div><small>one loop, every week</small></div>
+  </div>
+  <div class="bar"><span class="status idle">Illustrative story, synthetic data. The links show the real tools.</span>
+    <div class="links"><a href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener">Slack approvals</a><a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener">Agent office</a><a href="https://snowflakecomputing.atlassian.net/browse/COCD-8" target="_blank" rel="noopener">Jira</a><a href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls" target="_blank" rel="noopener">GitHub</a><a href="https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/" target="_blank" rel="noopener">UM application</a></div>
+    <button class="big" id="restart" type="button">↺ Back to the meeting</button></div>
+</section>
+</main>
+<div class="flash l" id="fl"></div><div class="flash r" id="fr"></div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const T = [{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "start": 9.78, "end": 15.73}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74}, {"who": "me", "line": "Who keeps watch between our reviews?", "start": 38.19, "end": 40.6}, {"who": "ca", "line": "Our Chief of Staff agent. It watches MLR, routes the work to the right team, and checks with us in Slack. Nothing moves without our approval.", "start": 41.05, "end": 49.48}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.93, "end": 52.37}];
+const WHO = {ca: "Elena Brooks · Chief Actuary", cfo: "Marcus Hale · CFO", vp: "Raj Patel · VP MA Pricing", me: "Priya Nair · Head of Med Econ"};
+const KEY = [0, 3, 5, 7, 9], PACE = 1200;
+
+/* theme */
+const setTheme = t => { document.documentElement.dataset.theme = t; $("#theme").textContent = t === "dark" ? "☀ Light" : "☾ Dark"; };
+$("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+/* screens */
+const SCR = $$(".scr"); let cur = -1; const seen = new Set();
+const dots = $("#dots");
+SCR.forEach((_, i) => { const b = document.createElement("button"); b.type = "button"; b.title = "Screen " + (i + 1); b.addEventListener("click", () => show(i)); dots.appendChild(b); });
+function show(i) {
+  i = Math.max(0, Math.min(SCR.length - 1, i)); if (i === cur) return;
+  const prev = cur; cur = i; seen.add(i);
+  SCR.forEach((s, k) => s.classList.toggle("on", k === i));
+  $$("button", dots).forEach((b, k) => { b.classList.toggle("on", k === i); b.classList.toggle("seen", seen.has(k) && k !== i); });
+  if (prev === 0) $("#mv").pause();
+  Object.values(RUN).forEach(r => r.pause());
+  if (RUN[i]) RUN[i].resume();
+  if (i === 5) loopStart(); else loopStop();
+}
+const flash = side => { const f = side < 0 ? $("#fl") : $("#fr"); f.classList.add("go"); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove("go"))); };
+const nav = d => { flash(d); show(cur + d); };
+document.addEventListener("click", e => {
+  if (e.target.closest("button,a,video,.trn,header,input")) return;
+  nav(e.clientX < innerWidth / 2 ? -1 : 1);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); nav(1); }
+  if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); nav(-1); }
+});
+/* instant press feedback on every button */
+document.addEventListener("pointerdown", e => { const b = e.target.closest(".big"); if (b) { b.classList.add("press"); setTimeout(() => b.classList.remove("press"), 140); } });
+
+/* screen 1: meeting */
+const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+$("#trn").innerHTML = T.map((l, i) => `<li data-i="${i}" class="${KEY.includes(i) ? "key" : ""}"><span class="ts">${fmt(l.start)}</span><div><b>${WHO[l.who]}</b>${l.line}</div></li>`).join("");
+const v = $("#mv"), lis = $$("#trn li");
+lis.forEach(li => li.addEventListener("click", () => { v.currentTime = T[+li.dataset.i].start + .01; v.play().catch(() => {}); sync(); }));
+let lastI = -2;
+function sync() {
+  const t = v.currentTime; $("#clock").textContent = fmt(t);
+  let i = -1; T.forEach((l, k) => { if (t >= l.start - .2) i = k; });
+  if (i === lastI) return; lastI = i;
+  lis.forEach((li, k) => li.classList.toggle("now", k === i));
+  if (i >= 0) { const ol = $("#trn"), li = lis[i]; const top = li.offsetTop - ol.offsetTop; if (top < ol.scrollTop || top + li.offsetHeight > ol.scrollTop + ol.clientHeight) ol.scrollTo({top: top - 30, behavior: "smooth"}); }
+}
+["timeupdate", "seeked", "play"].forEach(ev => v.addEventListener(ev, sync));
+$("#go").addEventListener("click", () => show(1));
+
+/* gauge + MLR count-up */
+const pos = x => Math.max(1, Math.min(99, (x - 84) / 6 * 100));
+$$(".gauge").forEach(g => g.innerHTML = `<div class="band" style="left:${pos(86)}%;width:${pos(87) - pos(86)}%"></div><div class="floor" style="left:${pos(85)}%"></div><span class="lb" style="left:${pos(85)}%">85% floor</span><span class="lb" style="left:${pos(86.5)}%">target 86–87%</span><div class="pin"></div>`);
+function setMLR(scr, val, animate) {
+  const el = $("[data-mlr]", scr); if (!el) return;
+  const from = parseFloat(el.dataset.val || el.textContent); el.dataset.val = val;
+  el.className = "v " + (val >= 86 && val <= 87.05 ? "ok" : "bad");
+  $(".pin", scr).style.left = pos(val) + "%";
+  if (!animate || from === val) { el.textContent = val.toFixed(1) + "%"; return; }
+  const t0 = performance.now(), D = 900;
+  const f = now => { const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3); el.textContent = (from + (val - from) * e).toFixed(1) + "%"; if (k < 1) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+
+/* step runner: agent steps auto-advance, human gates wait for a button */
+const RUN = {};
+function runner(idx, steps, opt = {}) {
+  const scr = SCR[idx], ol = $(".flow ol", scr), btn = $(".act", scr), st = $(".status", scr), cnt = $(".cnt", scr);
+  ol.innerHTML = steps.map((s, i) => `<li><span class="d">${i + 1}</span><b><span class="who ${s.k}">${s.w}</span>${s.t}</b><span class="s">${s.d}</span></li>`).join("");
+  const L = $$("li", ol); let i = 0, timer = null, active = false;
+  function paint(anim) {
+    L.forEach((li, k) => { li.className = k < i ? "done" : k === i ? ("live" + (steps[k].gate ? " wait" : "")) : ""; });
+    cnt.textContent = Math.min(i, steps.length) + " / " + steps.length;
+    $$(".reveal", scr).forEach(r => r.classList.toggle("in", i >= +r.dataset.at));
+    let m = opt.mlr0; for (let k = 0; k < i; k++) if (steps[k].mlr != null) m = steps[k].mlr;
+    if (m != null) setMLR(scr, m, anim);
+    let hot = null; for (let k = 0; k <= Math.min(i, steps.length - 1); k++) if (steps[k].link) hot = steps[k].link;
+    $$(".links a", scr).forEach(a => a.classList.toggle("hot", a.dataset.k === hot));
+    opt.paint && opt.paint(i, scr);
+    const s = steps[i];
+    if (i >= steps.length) { btn.hidden = false; btn.className = "big act"; btn.textContent = opt.next; st.className = "status idle"; st.textContent = opt.doneMsg; }
+    else if (s.gate) { btn.hidden = false; btn.className = "big act" + (s.trigger ? "" : " gate"); btn.textContent = s.gate; st.className = "status wait"; st.textContent = s.wait || ("Waiting on " + s.w + "."); }
+    else { btn.hidden = true; st.className = "status"; st.textContent = (s.w === "Event" ? "Something happens…" : s.w + " is working…"); }
+  }
+  function tick() { clearTimeout(timer); if (!active || i >= steps.length || steps[i].gate) return; timer = setTimeout(() => { i++; paint(true); tick(); }, steps[i].pace || PACE); }
+  btn.addEventListener("click", () => {
+    if (i >= steps.length) { show(idx + 1); return; }
+    if (!steps[i].gate) return;
+    i++; paint(true); tick();
+  });
+  const r = { pause() { active = false; clearTimeout(timer); }, resume() { active = true; paint(false); tick(); }, get i() { return i; }, steps };
+  paint(false); RUN[idx] = r; return r;
+}
+
+runner(1, [
+  {k: "a", w: "Chief of Staff", t: "Reads the meeting transcript", d: "Eleven lines, four speakers. It keeps only the Chief Actuary's decisions."},
+  {k: "a", w: "Chief of Staff", t: "Finds five goal-setting sentences", d: "The band, the floor, the speed, the pricing rule, the approval rule."},
+  {k: "a", w: "Chief of Staff", t: "Coins one goal", d: "MLR 86–87%, never below the 85% floor, options priced, nothing moves without approval."},
+  {k: "a", w: "Chief of Staff", t: "Sends it to Slack for approval", d: "The goal is only a proposal until its owner confirms it.", link: "slack"},
+  {k: "h", w: "Chief Actuary", t: "Approves the goal in Slack", d: "One reply: “approve”.", gate: "✓ Approve the goal in Slack", wait: "Waiting on Elena Brooks, Chief Actuary, in Slack.", link: "slack"},
+], {next: "See the goal go live →", doneMsg: "Approved. The goal is live.", paint: (i, s) => { const g = $("#gst"); g.textContent = i >= 5 ? "Approved · live" : "Awaiting approval in Slack"; g.className = i >= 5 ? "live" : ""; }});
+
+runner(2, [
+  {k: "a", w: "Chief of Staff", t: "Logs the goal and starts watching", d: "MLR is checked after every month-end close."},
+  {k: "a", w: "Chief of Staff", t: "Briefs the agent team", d: "Data Quality, Trend, Reserving, FinOps and Fix-it each know their part."},
+  {k: "s", w: "Today", t: "MLR is 86.8%, inside the band", d: "Nothing to do. The agents stay quiet when nothing changes."},
+], {mlr0: 86.8, next: "Then, a surprise →", doneMsg: "In the band. The team is on watch.", paint: (i, s) => $$(".team div", s).forEach((d, k) => d.classList.toggle("on", i >= 2 || (i >= 1 && k === 0))) });
+
+runner(3, [
+  {k: "e", w: "Event", t: "Vendor resends September's claims file", d: "1,842 claim lines load a second time.", gate: "▶ Vendor resends the file", trigger: 1, wait: "Press to replay the vendor's file."},
+  {k: "a", w: "Chief of Staff", t: "Sees MLR leave the band: 88.4%", d: "From a data problem alone. Routes it to Data Quality, not pricing.", mlr: 88.4},
+  {k: "a", w: "Data Quality", t: "Finds the duplicates and opens a Jira incident", d: "Recommends removing only the copies. The original file stays.", link: "jira"},
+  {k: "h", w: "Data Steward", t: "Approves the cleanup in Slack", d: "Only then does anything change.", gate: "✓ Data Steward approves in Slack", link: "slack"},
+  {k: "a", w: "Data Quality", t: "Cleans the data. MLR is back to 86.8%", d: "No pricing action needed.", mlr: 86.8},
+  {k: "a", w: "Fix-it Engineer", t: "Opens a code fix so it can't happen again", d: "A GitHub pull request that blocks repeat files.", link: "pr"},
+  {k: "h", w: "Code owner", t: "Reviews and approves the pull request", d: "A person signs off on every code change.", gate: "✓ Code owner approves the PR", link: "pr"},
+  {k: "s", w: "CI/CD", t: "Deploys the fix to production", d: "The same file would now be rejected.", link: "ci"},
+], {mlr0: 86.8, next: "Next: a real cost spike →", doneMsg: "Fixed today, protected for tomorrow."});
+
+runner(4, [
+  {k: "e", w: "Event", t: "February close: infusion claims up 27% at one provider", d: "Every data check passes. This is real cost.", gate: "▶ Run the February close", trigger: 1, wait: "Press to run the February close."},
+  {k: "a", w: "Chief of Staff", t: "Flags the MLR risk: 88.7%", d: "Routes it to Trend and Reserving, not Data Quality.", mlr: 88.7},
+  {k: "a", w: "Trend + Reserving", t: "Price four options in MLR points and dollars", d: "Best: steer infusions to lower-cost sites, about 2.4 points. One would break the 85% floor, so it's refused.", pace: 1500},
+  {k: "h", w: "Chief Actuary", t: "Approves the site-of-care option in Slack", d: "The decision stays with the leader.", gate: "✓ Chief Actuary approves in Slack", link: "slack"},
+  {k: "a", w: "Chief of Staff", t: "Files it in the UM application", d: "Upstream, where utilization management really runs.", link: "um"},
+  {k: "h", w: "UM Director", t: "Accepts the policy in the UM application", d: "A human decision in the system of record.", gate: "✓ UM Director accepts the policy", link: "um"},
+  {k: "a", w: "Chief of Staff", t: "Activates the policy and sets up monitoring", d: "Savings are checked against a 40/75/90% ramp every close.", mlr: 86.5},
+  {k: "s", w: "Three closes later", t: "MLR is 87.0%, back in the band", d: "Simulated. The ramp landed as priced.", mlr: 87.0},
+], {mlr0: 86.8, next: "See the whole loop →", doneMsg: "Back in the band, by a decision a leader made.", paint: (i, s) => { $("[data-cap]", s).textContent = i >= 8 ? "MLR, three closes later (simulated)" : i >= 7 ? "MLR, policy priced in" : "MLR after the February close"; }});
+
+/* screen 6: loop */
+const NODES = [["Leaders discuss", "in the meeting", 0], ["Agent coins the goal", "from the transcript", 0], ["Leaders approve", "in Slack", 1], ["Agents watch & route", "every close", 0], ["People approve each fix", "Slack · GitHub · UM", 1], ["Systems of record change", "data, code, policy", 0]];
+const loop = $("#loop");
+NODES.forEach(([b, s, h], k) => { const a = -Math.PI / 2 + k * Math.PI / 3, d = document.createElement("div"); d.className = "n" + (h ? " hm" : "");
+  d.style.left = (50 + 34 * Math.cos(a)) + "%"; d.style.top = (50 + 36 * Math.sin(a)) + "%"; d.innerHTML = `<span class="k">${k + 1}</span><b>${b}</b><small>${s}</small>`; loop.appendChild(d); });
+let lt = null, ln = 0;
+const loopStep = () => { $$(".n", loop).forEach((d, k) => d.classList.toggle("on", k === ln % 6)); ln++; };
+function loopStart() { if (lt) return; loopStep(); lt = setInterval(loopStep, PACE); }
+function loopStop() { clearInterval(lt); lt = null; }
+$("#restart").addEventListener("click", () => show(0));
+
+window.__demo = {show, get cur() { return cur; }, RUN};
+show(0);
+})();
+</script>
+</body>
+</html>

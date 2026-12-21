@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__ · Goal-Driven Enterprise</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#0f1b2d;--mut:#5b6b80;--line:#e3e8ef;--acc:#29b5e8;--acc2:#11567f;
+  --brief:#1f8fd1;--human:#e0a100;--act:#18a36b;--event:#8a6ad8;--shadow:0 8px 28px rgba(16,40,70,.08)}
+[data-theme=dark]{--bg:#0d1420;--card:#152031;--ink:#eaf1fb;--mut:#9fb0c6;--line:#24324a;--brief:#45b4f0;--human:#ffbf33;--act:#36d18f;--event:#a68cf0;--shadow:0 8px 28px rgba(0,0,0,.35)}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:10px 22px;border-bottom:1px solid var(--line);background:var(--card)}
+header img{width:28px;height:28px}header b{font-size:16px;white-space:nowrap}header .note{color:var(--mut);font-size:12.5px;max-width:52ch}
+.tabs{display:flex;gap:6px;margin-left:auto}.tabs button,.ctl button{border:1px solid var(--line);background:transparent;color:var(--mut);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.tabs button.on{background:var(--acc2);border-color:var(--acc2);color:#fff}
+.ctl{display:flex;gap:6px}.ctl button{border-radius:8px;color:var(--ink)}
+main{flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:14px 22px 14px}
+.stagewrap{min-height:0;display:flex;align-items:center;justify-content:center}
+.stage{position:relative;aspect-ratio:16/8.4;height:100%;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+svg.edges{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.node{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:9px;padding:8px 12px 8px 8px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);min-width:172px;transition:opacity .35s,box-shadow .35s,border-color .35s;z-index:2}
+.node .av{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff}
+.node b{display:block;font-size:13.5px;line-height:1.15}.node small{color:var(--mut);font-size:11.5px}
+.node.bot .av{background:radial-gradient(circle at 36% 44%,#fff 0 10%,transparent 11%),radial-gradient(circle at 64% 44%,#fff 0 10%,transparent 11%),linear-gradient(#1b6fa8 0 62%,#29b5e8 62%)}
+.node.human .av{background:#d9971b}.node.sys .av{border-radius:9px}
+.node.cos{min-width:0;flex-direction:column;gap:4px;text-align:center;padding:12px;border-radius:50%;width:clamp(118px,11vw,156px);aspect-ratio:1;justify-content:center;background:linear-gradient(160deg,#11567f,#0b3a57);border-color:#29b5e8;color:#fff}
+.node.cos b{font-size:14px}.node.cos small{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
+.v-b_lanes .node.cos{flex-direction:row;aspect-ratio:auto;width:auto;border-radius:999px;padding:10px 22px 10px 12px;text-align:left;gap:10px}
+.node.cos .av{width:44px;height:44px;background:transparent}.node.cos .av img{width:44px;height:44px}.node.cos small{color:#bfe6f7}
+.node.on{border-color:var(--k,var(--acc));box-shadow:0 0 0 4px color-mix(in srgb,var(--k,var(--acc)) 22%,transparent),var(--shadow);opacity:1}
+.node.cos.on{box-shadow:0 0 0 6px rgba(41,181,232,.3),0 0 40px rgba(41,181,232,.35)}
+.node.used{opacity:1}.node.idle{opacity:.45}
+.head{position:absolute;top:2.2%;transform:translateX(-50%);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.lane{position:absolute;left:1.5%;right:1.5%;height:21%;transform:translateY(-50%);border:1px dashed var(--line);border-radius:14px}
+.lane span{position:absolute;left:12px;top:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1px dashed var(--line);border-radius:50%}
+path.e{fill:none;stroke-width:2;opacity:.22}path.e.cur{opacity:1;stroke-width:3;stroke-dasharray:7 7;animation:dash 1s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-28}}
+circle.pkt{filter:drop-shadow(0 0 6px currentColor)}
+.cap{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;box-shadow:var(--shadow)}
+.cap .who{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;white-space:nowrap}
+.cap .pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:var(--k)}
+.cap .t{font-size:16.5px;font-weight:700}.cap .d{color:var(--mut);font-size:13.5px}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--mut)}.legend i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.n{font-variant-numeric:tabular-nums;color:var(--mut);font-size:12px;margin-left:8px}
+.proto{position:absolute;right:14px;bottom:10px;font-size:11px;color:var(--mut);z-index:3}
+</style>
+</head>
+<body class="v-__VARIANT__">
+<header>
+  <img src="__SNOW__" alt="">
+  <div><b>__TITLE__</b><div class="note">__NOTE__</div></div>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="ctl"><button id="prev" title="Previous (←)">◀</button><button id="play" title="Play/pause (space)">❚❚ Pause</button><button id="next" title="Next (→)">▶</button><button id="theme">☾ Dark</button></div>
+</header>
+<main>
+  <div class="stagewrap"><div class="stage" id="stage"><svg class="edges" id="svg"></svg></div></div>
+  <div class="cap" id="cap"></div>
+</main>
+<script>
+const D = __DATA__;
+const $ = s => document.querySelector(s), stage = $("#stage"), svg = $("#svg");
+const KIND = {brief: ["Briefs", "var(--brief)"], reply: ["Reports back", "var(--brief)"], ask: ["Asks for approval", "var(--human)"],
+              ok: ["Approves", "var(--human)"], act: ["Acts in a system", "var(--act)"], event: ["Event", "var(--event)"]};
+const SYS = {snow: ["❄", "#29b5e8"], jira: ["J", "#1868db"], gh: ["G", "#24292f"], umapp: ["UM", "#7a4bd0"]};
+const ls = localStorage, key = "gdflow." + D.variant;
+let scene = +(ls.getItem(key + ".scene") || 0), step = +(ls.getItem(key + ".step") || 0), playing = true, timer = null;
+
+// theme (light by default), remembered
+const setTheme = t => { document.documentElement.dataset.theme = t; ls.setItem("gdflow.theme", t); $("#theme").textContent = t === "dark" ? "☀ Light" : "☾ Dark"; };
+$("#theme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+setTheme(ls.getItem("gdflow.theme") || "light");
+
+// layout chrome
+const L = D.layout;
+(L.heads || []).forEach(([t, x]) => stage.insertAdjacentHTML("beforeend", `<div class="head" style="left:${x}%">${t}</div>`));
+(L.lanes || []).forEach(([t, y]) => stage.insertAdjacentHTML("beforeend", `<div class="lane" style="top:${y}%"><span>${t}</span></div>`));
+if (L.rings) [[46, 62], [92, 96]].forEach(([w, h]) => stage.insertAdjacentHTML("beforeend", `<div class="ring" style="width:${w}%;height:${h}%"></div>`));
+for (const [id, [name, role, g]] of Object.entries(D.nodes)) {
+  const [x, y] = L.pos[id];
+  const init = g === "human" ? name.split(" ").map(w => w[0]).join("").slice(0, 2) : "";
+  const av = g === "cos" ? `<span class="av"><img src="${document.querySelector("header img").src}" alt=""></span>`
+           : g === "sys" ? `<span class="av" style="background:${SYS[id][1]}">${SYS[id][0]}</span>` : `<span class="av">${init}</span>`;
+  stage.insertAdjacentHTML("beforeend", `<div class="node ${g} idle" id="n-${id}" style="left:${x}%;top:${y}%">${av}<span><b>${name}</b><small>${role}</small></span></div>`);
+}
+
+// tabs
+D.scenes.forEach(([t], i) => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => { scene = i; step = 0; draw(); }; $("#tabs").appendChild(b); });
+
+const ctr = id => { const s = stage.getBoundingClientRect(), r = $("#n-" + id).getBoundingClientRect(); return [r.left - s.left + r.width / 2, r.top - s.top + r.height / 2]; };
+function pathD(a, b) {
+  const [x1, y1] = ctr(a), [x2, y2] = ctr(b), dx = x2 - x1, dy = y2 - y1;
+  if (L.lanes) return `M${x1},${y1} C${x1},${y1 + dy * .55} ${x2},${y2 - dy * .55} ${x2},${y2}`;
+  if (L.rings) { const mx = (x1 + x2) / 2 + dy * .18, my = (y1 + y2) / 2 - dx * .18; return `M${x1},${y1} Q${mx},${my} ${x2},${y2}`; }
+  return `M${x1},${y1} C${x1 + dx * .5},${y1} ${x2 - dx * .5},${y2} ${x2},${y2}`;
+}
+function draw() {
+  const steps = D.scenes[scene][1]; step = Math.max(0, Math.min(steps.length - 1, step));
+  ls.setItem(key + ".scene", scene); ls.setItem(key + ".step", step);
+  [...$("#tabs").children].forEach((b, i) => b.classList.toggle("on", i === scene));
+  let html = "";
+  const used = new Set();
+  steps.slice(0, step + 1).forEach((s, i) => {
+    const [kind, from, to, , , extra] = s, cur = i === step, col = KIND[kind][1];
+    [to, ...(extra || [])].forEach(t => {
+      const id = `p${i}${t}`;
+      html += `<path class="e${cur ? " cur" : ""}" id="${id}" d="${pathD(from, t)}" stroke="${col}"/>`;
+      if (cur) html += `<circle class="pkt" r="6" fill="${col}" style="color:${col}"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+      used.add(from); used.add(t);
+    });
+  });
+  svg.innerHTML = html;
+  const [kind, from, to, t, d, extra] = steps[step], col = KIND[kind][1];
+  document.querySelectorAll(".node").forEach(n => { const id = n.id.slice(2); n.classList.toggle("idle", !used.has(id)); n.classList.toggle("on", id === from || id === to || (extra || []).includes(id)); n.style.setProperty("--k", col); });
+  const nm = id => D.nodes[id][0];
+  $("#cap").innerHTML = `<div class="who"><span class="pill" style="--k:${col}">${KIND[kind][0]}</span>${nm(from)} → ${[to, ...(extra || [])].map(nm).join(", ")}</div>
+    <div><div class="t">${t}</div><div class="d">${d || ""}</div></div>
+    <div><div class="legend"><span><i style="background:var(--brief)"></i>Bot to bot</span><span><i style="background:var(--human)"></i>With a person</span><span><i style="background:var(--act)"></i>In a system</span></div><div class="n">Step ${step + 1} of ${steps.length} · prototype: in the app, each line lights from live demo state</div></div>`;
+}
+const tick = () => { const n = D.scenes[scene][1].length; if (step < n - 1) step++; else { scene = (scene + 1) % D.scenes.length; step = 0; } draw(); };
+const setPlay = p => { playing = p; $("#play").textContent = p ? "❚❚ Pause" : "▶ Play"; clearInterval(timer); if (p) timer = setInterval(tick, 2600); };
+$("#play").onclick = () => setPlay(!playing);
+$("#next").onclick = () => { setPlay(false); tick(); };
+$("#prev").onclick = () => { setPlay(false); if (step > 0) step--; else if (scene > 0) { scene--; step = D.scenes[scene][1].length - 1; } draw(); };
+document.addEventListener("keydown", e => { if (e.key === "ArrowRight") $("#next").click(); if (e.key === "ArrowLeft") $("#prev").click(); if (e.key === " ") { e.preventDefault(); $("#play").click(); } });
+new ResizeObserver(() => draw()).observe(stage);   // lines follow the cards whenever the stage resizes
+draw(); setPlay(true);
+</script>
+</body>
+</html>

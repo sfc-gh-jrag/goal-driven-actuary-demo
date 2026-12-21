@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Goal-Driven Enterprise · Healthcare payer story</title>
+<link rel="icon" href="/static/snowflake.png"><link rel="stylesheet" href="/static/exec.css"></head>
+<body>
+<header>
+  <img src="/static/snowflake.png" alt="">
+  <div><b>The Goal-Driven Enterprise</b><div class="sub">Healthcare payer · illustrative story, synthetic data</div></div>
+  <nav class="steps" id="steps"></nav>
+  <span class="live-dot" id="live" title="Live connection to the demo"><i></i><span>Live</span></span>
+  <button class="reset" id="reset" data-cmd="reset" title="Reset the whole demo to its starting point">↺ Reset demo</button>
+  <button class="tg" id="fs" title="Full screen (F)">⤢ Full screen</button>
+  <button class="tg" id="theme">☾ Dark</button>
+</header>
+<div class="now" id="now" role="status" aria-live="polite"><span class="now-k" id="nowk">What's happening</span><span class="now-dot" id="nowdot"></span><b id="nowwho"></b><span id="nowwhat"></span><a id="nowlink" target="_blank" rel="noopener" hidden>Open ↗</a><button class="now-go" id="nowgo" hidden></button></div>
+<main>
+<!-- 0 · Decisions are born from discussions -->
+<section class="scr" id="s-meeting" data-title="The meeting">
+  <div class="hd"><div class="kick">Where it starts</div><h1>Decisions are born from discussions.</h1>
+    <p class="lede">Every quarter, leaders meet and set direction. Here, the Chief Actuary sets the one priority for the quarter: keep Medicare Advantage MLR in band.</p></div>
+  <div class="card vid"><video id="mv" src="/static/meeting_recording.mp4" poster="/static/poster.jpg" controls preload="auto" playsinline></video></div>
+  <div class="card trn"><h3><span>Meeting transcript</span><span id="trnclock">00:00</span></h3><ol id="trn"></ol></div>
+  <div class="cta"><button class="big" id="go" data-cmd="play_meeting">What happens when we become a goal-driven enterprise? →</button></div>
+</section>
+
+<!-- 1 · The meeting becomes a goal -->
+<section class="scr story" id="s-goal" data-title="The goal">
+  <div class="hd"><div class="kick">Step 1 · From words to a goal</div><h2>The Chief of Staff Bot turns the meeting into one clear goal.</h2>
+    <p class="lede">No one writes it up. The Chief of Staff Bot reads the transcript, keeps only what the leader decided, and reaches out to the Chief Actuary to confirm it.</p></div>
+  <div class="card flow"><ol id="f-goal"></ol></div>
+  <div class="side">
+    <div class="card goal" id="goalcard" hidden><div class="t">Keep MA MLR between 86% and 87%</div>
+      <ul><li>Never below 85%, the CMS floor</li><li>Every option priced in MLR points and dollars</li><li>Nothing changes without a leader's approval</li></ul>
+      <span class="st" id="goalst">Waiting for Chief Actuary approval</span></div>
+    <div class="card feed" data-feed="s-goal"><h4><span class="fd-dot"></span>Live from the team</h4><ol class="fd"></ol><p class="fd-empty">Posts from the bots and the leaders appear here as they happen.</p></div>
+    <div class="card links"><h4>See it for real</h4><div class="chips">
+      <a class="hot" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener"><i class="i-slack">S</i>Chief Actuary's approval · Slack</a>
+      <a href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener"><i class="i-slack">S</i>Chief of Staff Bot's updates · Slack</a>
+    </div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-goal"></span><button class="ghost" id="b-goal" hidden>Next →</button></div>
+</section>
+
+<!-- 2 · The goal is live -->
+<section class="scr story" id="s-live" data-title="Goal live">
+  <div class="hd"><div class="kick">Step 2 · The goal goes to work</div><h2>Once approved, the goal has an owner that never sleeps.</h2>
+    <p class="lede">The Chief of Staff Bot watches MLR every close, and pulls in the Specialist Bot each problem needs.</p></div>
+  <div class="card flow"><ol id="f-live"></ol></div>
+  <div class="side">
+    <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-live">86.8%</div>
+      <div class="bar"><div class="bd" style="left:40%;width:20%"></div><div class="fl" style="left:20%"></div><div class="pin" id="p-live" style="left:56.6%"></div></div>
+      <div class="band">Band 86–87% · floor 85%</div></div>
+    <div class="card feed" data-feed="s-live"><h4><span class="fd-dot"></span>Live from the team</h4><ol class="fd"></ol><p class="fd-empty">Posts from the bots and the leaders appear here as they happen.</p></div>
+    <div class="card links"><h4>The bot team</h4><div class="roster" id="roster"><span>Chief of Staff Bot</span><span>Data Quality Bot</span><span>Trend Analyst Bot</span><span>Reserving Bot</span><span>FinOps Bot</span><span>Fix-it Bot</span></div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-live"></span><button class="big" id="b-live" data-cmd="feed_resend">Scenario 1 · The vendor resends a claims file</button></div>
+</section>
+
+<!-- 3 · Anomaly 1 -->
+<section class="scr story" id="s-dup" data-title="Data problem">
+  <div class="hd"><div class="kick">Step 3 · Surprise #1</div><h2>A vendor resends a claims file. MLR jumps overnight.</h2>
+    <p class="lede">Nothing about medical cost changed: 1,842 claims were counted twice. The Chief of Staff Bot tells a data problem from a cost problem, and fixes it with people in the loop.</p></div>
+  <div class="card flow"><ol id="f-dup"></ol></div>
+  <div class="side">
+    <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-dup">86.8%</div>
+      <div class="bar"><div class="bd" style="left:40%;width:20%"></div><div class="fl" style="left:20%"></div><div class="pin" id="p-dup" style="left:56.6%"></div></div>
+      <div class="band">Band 86–87% · floor 85%</div></div>
+    <div class="card feed" data-feed="s-dup"><h4><span class="fd-dot"></span>Live from the team</h4><ol class="fd"></ol><p class="fd-empty">Posts from the bots and the leaders appear here as they happen.</p></div>
+    <div class="card links"><h4>See it for real</h4><div class="chips">
+      <a data-hot="1" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener"><i class="i-slack">S</i>Data Steward's approval · Slack</a>
+      <a data-hot="2" href="https://snowflakecomputing.atlassian.net/browse/COCD-8" target="_blank" rel="noopener"><i class="i-jira">J</i>Data incident · Jira</a>
+      <a data-hot="3" href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/pulls" target="_blank" rel="noopener"><i class="i-git">G</i>Code owner's review · GitHub</a>
+      <a data-hot="4" href="https://github.com/sfc-gh-jrag/goal-driven-actuary-demo/actions" target="_blank" rel="noopener"><i class="i-git">G</i>Release to production · CI/CD</a>
+      <a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener"><i class="i-sf"><img src="/static/snowflake.png" alt=""></i>Snowflake · claims data</a>
+    </div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-dup"></span><button class="ghost" id="b-dup" hidden>Next: a real cost spike →</button></div>
+</section>
+
+<!-- 4 · Anomaly 2 -->
+<section class="scr story" id="s-spike" data-title="Cost problem">
+  <div class="hd"><div class="kick">Step 4 · Surprise #2</div><h2>A real cost spike from one provider.</h2>
+    <p class="lede">This time the data is clean. Outpatient infusion claims at one hospital system are up 27%. The Specialist Bots price the options, and the fix happens upstream, with the UM team, where the work really lives.</p></div>
+  <div class="card flow"><ol id="f-spike"></ol></div>
+  <div class="side">
+    <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-spike">86.8%</div>
+      <div class="bar"><div class="bd" style="left:40%;width:20%"></div><div class="fl" style="left:20%"></div><div class="pin" id="p-spike" style="left:56.6%"></div></div>
+      <div class="band">Band 86–87% · floor 85%</div></div>
+    <div class="card feed" data-feed="s-spike"><h4><span class="fd-dot"></span>Live from the team</h4><ol class="fd"></ol><p class="fd-empty">Posts from the bots and the leaders appear here as they happen.</p></div>
+    <div class="card links"><h4>See it for real</h4><div class="chips">
+      <a data-hot="2" href="https://snowflake.slack.com/archives/C0CSRM35MSB" target="_blank" rel="noopener"><i class="i-slack">S</i>Chief Actuary's decision · Slack</a>
+      <a data-hot="3" href="https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app/" target="_blank" rel="noopener"><i class="i-um">U</i>UM Director's decision · UM application</a>
+      <a href="https://ymb40475.snowflakecomputing.com/" target="_blank" rel="noopener"><i class="i-sf"><img src="/static/snowflake.png" alt=""></i>Snowflake · MLR and options</a>
+      <a data-hot="4" href="https://snowflake.slack.com/archives/C0CSRM36PK9" target="_blank" rel="noopener"><i class="i-slack">S</i>Savings tracking · Slack</a>
+    </div></div>
+  </div>
+  <div class="nav"><button class="ghost" data-back>← Back</button><span class="hint" id="h-spike"></span><button class="big" id="b-spike" data-cmd="feb_close">Scenario 2 · Run the February close</button></div>
+</section>
+
+<!-- 5 · Close -->
+<section class="scr" id="s-close" data-title="The loop">
+  <div><div class="kick">What changed</div><h1>From a meeting to results, without losing the thread.</h1>
+    <div class="loop"><span>Leaders discuss</span><em>→</em><span>Chief of Staff Bot coins the goal</span><em>→</em><span>Leaders approve</span><em>→</em><span>Bots watch and route</span><em>→</em><span>People approve each fix</span><em>→</em><span>Systems of record change</span><em>→</em><span>Back to the next meeting</span></div>
+    <p class="lede" style="margin:0 auto"><span id="loopout">Three month-end closes later (simulated), MLR comes back into the band as the savings arrive.</span> Every decision was made by a named leader, and every fix landed in the system where that team already works.</p>
+    </div>
+</section>
+</main>
+<div class="toast" id="toast" hidden></div>
+<div class="ask" id="ask" hidden role="dialog" aria-modal="true"><div class="card ask-c"><h3 id="ask-t"></h3><p id="ask-b"></p>
+  <div class="ask-btns"><button class="tg" id="ask-n"></button><button class="big" id="ask-y"></button></div></div></div>
+<div class="veil" id="veil" hidden><div class="card veil-c"><div class="kick">Resetting the demo</div><h2>Putting everything back to the start…</h2>
+<p class="lede">The data, the Slack channels, the Jira incident, the code change, the UM application and the bots' goals all go back to Day 0, several at once. This takes about a minute.</p>
+<ol class="rs" id="rs"><li>Clearing the bots' work in progress</li><li>Restoring the claims data and MLR</li><li>Clearing the UM application and Slack</li><li>Closing the Jira incident and the code change</li><li>Resetting the goal and the watch</li><li>Checking everything is back at the start</li></ol>
+<p class="rs-t" id="rst"></p></div></div>
+<script>window.GD_T = [{"who": "ca", "line": "Thanks, everyone. Before the Q1 close, I want one priority locked in: Medicare Advantage MLR.", "start": 0.8, "end": 7.45}, {"who": "cfo", "line": "Where are we today?", "start": 7.9, "end": 9.33}, {"who": "vp", "line": "Rolling three months, eighty-six point eight percent. Right inside the band our 2027 bid assumes.", "start": 9.78, "end": 15.73}, {"who": "ca", "line": "Good. I want it held between eighty-six and eighty-seven percent, all the way through the bid.", "start": 16.18, "end": 21.28}, {"who": "me", "line": "And the floor?", "start": 21.73, "end": 22.93}, {"who": "ca", "line": "Never below eighty-five. That's the CMS minimum, and I don't want to explain a rebate.", "start": 23.38, "end": 28.66}, {"who": "cfo", "line": "If it moves, how fast do we hear about it?", "start": 29.11, "end": 32.01}, {"who": "ca", "line": "The same week. And every option comes to me priced, in MLR points and in dollars.", "start": 32.46, "end": 37.74}, {"who": "me", "line": "And when it does move, what do you need from us?", "start": 38.19, "end": 41.51}, {"who": "ca", "line": "Tell me what's driving it, a data problem or real cost. Bring me the options, and nothing changes until I've approved it.", "start": 41.96, "end": 49.27}, {"who": "cfo", "line": "Agreed. Let's make that the goal.", "start": 49.72, "end": 52.16}];</script>
+<script src="/static/exec.js"></script>
+</body></html>

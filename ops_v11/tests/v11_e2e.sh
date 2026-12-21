@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # v1.1 E2E: Chief Actuary recommends -> UM Director accepts in Plan Operations (Snowflake Postgres)
+# v2 note (2026-12-18): MLR expectations below are v1.3 (pre-retune); the v2 flow is console/tests/e2e_two_part.py.
 # -> policy enabled via MCP -> Postgres mirror -> next refresh applies it -> MLR goal moves.
 # Usage: SF_TOKEN_FILE=/tmp/pat BASE=https://<plan-ops-app> ./v11_e2e.sh
 # Ends at Day 0 (sim and ops reset) unless KEEP_STATE=1.
