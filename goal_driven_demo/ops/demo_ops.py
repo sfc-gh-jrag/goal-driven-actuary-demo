@@ -447,6 +447,14 @@ def heartbeat():
     return next((x for x in r.get("routines", []) if x["name"] == HEARTBEAT), None)
 
 
+def heartbeat_capped(hb=None):
+    """The check routine allows at most 48 AI runs a UTC day (SnowBots limit, cannot be raised). Once used up, a scorecard
+    change wakes nobody and its baseline stops moving (2026-12-21: reset waited 8 min for a Day-0 baseline that never came)."""
+    hb = hb if hb is not None else (heartbeat() or {})
+    cs = hb.get("checkState") or {}
+    return cs.get("aiRunsDay") == datetime.now(timezone.utc).strftime("%Y-%m-%d") and int(cs.get("aiRuns") or 0) >= int(hb.get("maxAiRunsPerDay") or 48)
+
+
 def heartbeat_day0(execute):
     """Restore the heartbeat title + enabled, then run it once so its baseline is the Day-0 fingerprint."""
     hb = heartbeat()
@@ -460,7 +468,10 @@ def heartbeat_day0(execute):
         return
     if hb["title"] != HEARTBEAT_TITLE or not hb.get("enabled"):
         http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"title": HEARTBEAT_TITLE, "enabled": True})
-    if fp not in base:  # a run on the Day-0 fingerprint; with no goals the CoS ends silently
+    save_state("watch_fallback.json", {"fp": fp})  # the console agent's own baseline, used when the routine is capped
+    if heartbeat_capped(hb):
+        print("   heartbeat capped for today (48 AI runs, resets 00:00 UTC): the console agent wakes the Chief of Staff on changes instead")
+    elif fp not in base:  # a run on the Day-0 fingerprint; with no goals the CoS ends silently
         # The run can queue behind the CoS finishing the last run's wrap-up (2026-12-20: 'baseline not Day 0' after a
         # single 300 s wait), so ask again every 90 s, for up to 8 min.
         c, t0, last = None, time.time(), 0
@@ -969,6 +980,8 @@ def verify(prior_errors=()):
         if not hb:
             return False, f"{HEARTBEAT} missing"
         ok_t, base = hb["title"] == HEARTBEAT_TITLE, fp in ((hb.get("checkState") or {}).get("summary", ""))
+        if not base and heartbeat_capped(hb) and (load_state("watch_fallback.json") or {}).get("fp") == fp:
+            base = True  # capped for today: the console agent's own Day-0 baseline stands in (see watch_sync)
         return not hb.get("enabled") and ok_t and base, (f"{'ON (should be off until the goal is approved)' if hb.get('enabled') else 'off until the goal is approved'}; wake text "
                 f"{'starts the plan' if ok_t else 'OUTDATED'}; baseline {'= Day-0 ' + fp if base else 'not Day 0 (reset runs it once)'}")
 
@@ -1651,6 +1664,16 @@ def watch_sync(sf):
     if live and busy is not None and busy < 45:
         live = False
     hb = heartbeat() or {}
+    if live and heartbeat_capped(hb):  # the routine can no longer wake anyone today: wake the Chief of Staff with a task
+        fp = sf.q("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT")[0]["FINGERPRINT"]
+        wf = load_state("watch_fallback.json") or {}
+        if fp != wf.get("fp"):
+            c, _ = http("POST", SNOWBOTS + "/tasks", body={"title": f"[GD run] Scorecard changed: {wf.get('fp')} -> {fp}",
+                        "notes": HEARTBEAT_TITLE + f"\n\nBefore: {wf.get('fp')}\nNow: {fp}\n(Woken by the console agent: the heartbeat routine hit its 48 AI runs for today.)",
+                        "personaId": GOAL_BOT, "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True})
+            print(time.strftime("%H:%M:%S"), f"heartbeat capped: woke the Chief of Staff with a task ({wf.get('fp')} -> {fp}): HTTP {c}", flush=True)
+            if c == 200:
+                save_state("watch_fallback.json", {"fp": fp})
     if live != bool(hb.get("enabled")) or (live and hb.get("schedule") != WATCH_SCHEDULE):
         c, _ = http("PATCH", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}", body={"enabled": live, "schedule": WATCH_SCHEDULE})
         print(time.strftime("%H:%M:%S"), f"goal watch {'on (every minute)' if live else 'held (Chief of Staff Bot mid-turn or no live goal)'}: HTTP {c}", flush=True)
