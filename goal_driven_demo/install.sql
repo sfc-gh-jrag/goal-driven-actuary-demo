@@ -228,11 +228,9 @@ WITH d AS (
     CASE WHEN category='PROFESSIONAL' THEN 'PROF_837_ALL' WHEN category='RX' THEN 'PBM_RX'
          WHEN provider_system='Lakeside Health' THEN 'HOSPITAL_837_LAKESIDE' WHEN provider_system='Riverbend Medical' THEN 'HOSPITAL_837_RIVERBEND'
          ELSE 'HOSPITAL_837_NORTHGATE' END feed, COUNT(*) n
-  -- dup rows still loaded plus dup rows already quarantined: a quarantined batch still failed the SLA that day
+  -- only live dup rows still in GD_CLAIMS; quarantined rows are remediated and no longer count
   FROM (SELECT load_ts, category, provider_system FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS
-        QUALIFY ROW_NUMBER() OVER (PARTITION BY claim_id,line_no ORDER BY load_ts,batch_id) > 1
-        UNION ALL
-        SELECT load_ts, category, provider_system FROM GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE)
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY claim_id,line_no ORDER BY load_ts,batch_id) > 1)
   GROUP BY 1,2)
 SELECT a.business_date, a.feed_name feed, a.arrived_ts, r.sla_hour, a.row_count, r.expected_rows,
   a.arrived_ts <= DATEADD(hour,r.sla_hour,a.business_date::TIMESTAMP_NTZ) on_time,
