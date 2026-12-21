@@ -9,7 +9,7 @@ Each section matches one console narrative card. Times are approximate.
 "Every quarter the C-D-A-O and the Chief Actuary agree their targets in one review. Watch what the agent takes from it."
 "Hold M-L-R in the eighty-six to eighty-seven percent band through the 2027 bid, never below the eighty-five percent C-M-S floor. Keep Tier-1 data on time and masked, and spend fifteen percent under budget. And one warning from the C-D-A-O: vendors have resent files before, so check the data before anyone reprices."
 
-## 1. The agent proposes the goals (1:30-2:15) | [Kickoff] + two [Goal proposal] posts in #demo-gd-chief-actuary
+## 1. The agent proposes the goals (1:30-2:15) | [Kickoff] in #demo-gd-chief-of-staff + [Goal proposal] in #demo-gd-chief-actuary
 "The Chief of Staff read the summary and turned each next step into a proposed goal: target, guardrails, owner, cadence and the bots that do the work. It doesn't decide what it works toward. Nothing is being watched yet."
 
 ## 2. Leaders approve (2:15-3:00) | Reply "approve" in each thread · console goal tiles green
@@ -23,7 +23,7 @@ Each section matches one console narrative card. Times are approximate.
 ## 4. Data Quality opens Jira (4:00-4:45) | CoS plan post · Jira COCD incident under epic COCD-8
 "The agents don't reprice anything. The question comes first: is this bad data or real cost? Data Quality traces the jump to a duplicate batch and opens a Jira incident with the evidence."
 
-## 5. Approved remediation (4:45-5:30) | [Decision] in #demo-gd-chief-actuary · "approve" · MLR tile green
+## 5. Approved remediation (4:45-5:30) | [Decision] in #demo-gd-data-steward · "approve" · MLR tile green
 "Nothing gets deleted on a bot's say-so. The Claims Data Steward approves in Slack, and only then does one governed procedure quarantine the copies, never the original, and rerun the close. M-L-R is back at eighty-six point eight. No pricing action needed."
 
 ## 6. The PR makes sure it can't happen again (5:30-6:30) | GitHub PR · console "Approve + merge PR" · gated PROD deploy

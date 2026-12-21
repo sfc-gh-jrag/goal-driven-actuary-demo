@@ -1086,6 +1086,10 @@ def _fixit_pr(key):
     url = prs[0]["url"]
     jira("addCommentToJiraIssue", {"issueIdOrKey": key, "contentFormat": "markdown",
                                    "commentBody": f"[gd-demo] Root-cause follow-up PR by GD_Fixit_Engineer: {url}"})
+    # every opened PR pings the code owner in their channel; the approval itself is the GitHub review (2026-12-21)
+    if not any("Code review needed" in m.get("text", "") for m in since_marker(CO_CH)):
+        say(CO_CH, "-", f"[CoS] Code review needed for {key}: <{url}|PR #{prs[0]['number']}>. It stops the same claims file "
+                        "from loading twice. Please review and approve it in GitHub. \u2014 Chief of Staff")
     print(json.dumps({"pr": prs[0]["number"], "url": url, "reused": False, "seconds": int(time.time() - t0)}))
     return 0
 
@@ -1712,7 +1716,8 @@ def console_wakes(sf, f):
     if "fixit" in st["fired"] and get("pr")[1] and "fixit_link" not in st["fired"]:
         st["fired"].append("fixit_link")
         key = (get("jira")[0] or "").split(" ")[0]
-        say(CO_CH, "-", f"[CoS] Code review needed for {key}: <{get('pr')[1]}|{get('pr')[0]}>. It goes to the code owner for review.")
+        if not any("Code review needed" in m.get("text", "") for m in since_marker(CO_CH)):  # fixit-pr already pinged
+          say(CO_CH, "-", f"[CoS] Code review needed for {key}: <{get('pr')[1]}|{get('pr')[0]}>. It goes to the code owner for review.")
     # Exec story (2026-12-20): the app starts only reset, the hand-off and the two scenarios; the rest follows reality.
     # 1) The code owner merges the fix PR in GitHub -> start the gated PROD deploy (what the old 'merge PR' button did).
     pr_url = get("pr")[1]
