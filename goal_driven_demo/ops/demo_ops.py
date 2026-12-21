@@ -17,7 +17,7 @@
   demo_ops.py say <channel> <thread_ts|-> <text>   Post as the Slack app, only in the three demo channels
                                       (for bot turns started from a task, which have no Slack tool)
   scene 0, goals only after approval (v1.3):
-  demo_ops.py goal-proposals [meeting]          CoS, after [Kickoff]: one [Goal proposal] post per goal in #demo-gd-approvals
+  demo_ops.py goal-proposals [meeting]          CoS, after [Kickoff]: one [Goal proposal] post per goal in #demo-gd-chief-actuary
   demo_ops.py goal-spec <G> <who> <reply_ts> [adjust text]   CoS, after approve/adjust: the exact goal_manage create args
   demo_ops.py goal-ack <G> <approve|adjust|reject> <reply_ts> [goal_id] [who]   CoS: record + thread ack
   demo_ops.py goals                              list the CoS demo goals and proposal state
@@ -47,8 +47,11 @@ APP = "https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app"
 SNOWBOTS = os.environ.get("SNOWBOTS_URL", "http://localhost:8787")
 STATE = os.path.join(HERE, "..", ".demo_state")
 
-SLACK_CHANNELS = {"C0CSRM36PK9": "#demo-gd-actuary-office", "C0CSRM35MSB": "#demo-gd-approvals",
-                  "C0CU1DXBHGQ": "#demo-gd-cdao-office"}
+# One channel per person the Chief of Staff works with, plus its own for general updates (Jeevan 2026-12-21).
+CA_CH, DS_CH, CO_CH, COS_CH = "C0CUPHCPC0H", "C0D02285QHW", "C0D02284X7A", "C0CURBWSFQC"
+SLACK_CHANNELS = {CA_CH: "#demo-gd-chief-actuary", DS_CH: "#demo-gd-data-steward", CO_CH: "#demo-gd-code-owner",
+                  COS_CH: "#demo-gd-chief-of-staff"}
+APPROVAL_CHS = (CA_CH, DS_CH)  # the channels where a person's "approve" reply counts
 SLACK_MARKER = "[GD Day 0] Demo reset"
 JIRA_CLOUD = "6020aaef-9082-4a4e-a21a-d47b98ba3ddc"
 PROTECTED_JIRA = {"COCD-8", "COCD-9"}   # epic + the standing fixture the watcher comments on
@@ -77,11 +80,11 @@ DCM_PROD = "GOAL_DRIVEN_DEMO.CICD.GD_INTAKE"
 GUARD_TEXT = "Rejected at intake"   # present in LOAD_INBOX_BATCH only once the fix is deployed
 DUP_BATCH = "B-DUP-0917"
 # v1.3 scene 0: Day 0 has NO SnowBots goals for the CoS. They are created only after the owner approves a
-# [Goal proposal] in #demo-gd-approvals. The fingerprint heartbeat routine stays enabled at Day 0.
+# [Goal proposal] in #demo-gd-chief-actuary. The fingerprint heartbeat routine stays enabled at Day 0.
 GOAL_BOT = "gd-demo-chief-of-staff"
 PROPOSALS_FILE = os.path.join(HERE, "..", "zoom_pickup", "goal_proposals.json")
 PROPOSAL_TAG = "[Goal proposal]"
-APPROVALS_CH = "C0CSRM35MSB"
+APPROVALS_CH = CA_CH  # goal proposals and the options [Decision]: the Chief Actuary owns both
 # The check routine passes only its TITLE to the woken turn ('Check "<title>" changed' + before/now), so the
 # title carries the instruction. Reset restores it, keeps it enabled and runs it once so its baseline is Day 0.
 HEARTBEAT = "goal-driven-demo-heartbeat-watch-cdao-chief-actu"
@@ -357,7 +360,7 @@ def proposals():
 
 
 def goal_proposals(meeting=None):
-    """Post one [Goal proposal] per goal in #demo-gd-approvals and record their ts. Idempotent per Day 0."""
+    """Post one [Goal proposal] per goal in #demo-gd-chief-actuary and record their ts. Idempotent per Day 0."""
     spec = json.load(open(PROPOSALS_FILE))
     st = load_state("goal_proposals.json", {"posts": {}})
     meeting = meeting or spec["source_meeting"]
@@ -393,7 +396,7 @@ def goal_spec(key, who, reply_ts, adjust=None):
     st = load_state("goal_proposals.json", {"posts": {}})["posts"].get(key, {})
     at = datetime.fromtimestamp(float(reply_ts), timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ") if reply_ts else "?"
     target = g["target"] + (f". Owner adjustment: {adjust}" if adjust else "")
-    approval = (f"Approved by {who} in #demo-gd-approvals (reply ts {reply_ts}, {at}) on [Goal proposal] "
+    approval = (f"Approved by {who} in #demo-gd-chief-actuary (reply ts {reply_ts}, {at}) on [Goal proposal] "
                 f"{st.get('ts', '?')}; source meeting: {st.get('meeting', 'Q1 MA Pricing Review')}.")
     print(json.dumps({
         "action": "create", "type": "maintain", "title": g["title"], "cadence": g["cadence"],
@@ -768,7 +771,7 @@ def reset(execute):
 
     def watcher():
         step("8. Approvals watcher state")
-        print("   mark every existing #demo-gd-approvals message as seen")
+        print("   mark every existing message in the approval channels as seen")
         if execute:
             save_state("watcher.json", {"seen_after": f"{time.time():.6f}", "handled": []})
 
@@ -998,7 +1001,7 @@ def dq_incident():
             "**Evidence SQL:** `SELECT claim_id, line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*) > 1`\n\n"
             f"**Proposed fix (operational maintenance, no code change):** `CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('{DUP_BATCH}')` "
             f"quarantines only the copies; {e['ORIGINAL_BATCH']} is never touched. "
-            "**Needs approval from the Claims Data Steward** via the [Decision] in #demo-gd-approvals.\n\n"
+            "**Needs approval from the Claims Data Steward** via the [Decision] in #demo-gd-data-steward.\n\n"
             "**Root-cause follow-up:** intake let a duplicate batch in; GD_Fixit_Engineer raises the intake guard as a GitHub PR.")
     r = jira("createJiraIssue", {"projectKey": "COCD", "issueTypeName": "Bug",
                                  "summary": f"[Incident] Duplicate claims batch {DUP_BATCH}: {int(e['DUP_LINES']):,} lines already loaded ({e['FEED']})",
@@ -1010,7 +1013,7 @@ def dq_incident():
     return 0
 
 
-def remediate(key, approval="Claims Data Steward approved the [Decision] in #demo-gd-approvals"):
+def remediate(key, approval="Claims Data Steward approved the [Decision] in #demo-gd-data-steward"):
     """Data Quality, only after the approval: run the remediation proc, comment the result, resolve the issue."""
     if not key.startswith("COCD-") or key in PROTECTED_JIRA:
         raise SystemExit(f"refusing to resolve {key}: pass the data-incident key")
@@ -1134,7 +1137,7 @@ def release(pr):
 def _approval_guard(channel, thread_ts, text):
     """Approval threads get exactly one 'Done' / 'Approved' reply, and every $ figure in them must be a real option's
     (run 12, 2026-12-21: two 'Done' replies, and 'prior authorization ... $1.5M a year' for the approved $118.5M OPT-1)."""
-    if channel != APPROVALS_CH or not thread_ts or thread_ts == "-":
+    if channel not in APPROVAL_CHS or not thread_ts or thread_ts == "-":
         return None
     def kind(t):  # the one acknowledgement ("Approved: ...") and the one closing reply ("Done ..." / "Approved and done ...")
         t = re.sub(r"^\[CoS\]\s*", "", (t or "").strip()).lower()
@@ -1184,10 +1187,11 @@ def say(channel, thread_ts, text):
 
 
 DECISION_KINDS = {"cleanup": ("duplicate", "remediate", "double-counted"), "options": ("opt-1", "site-of-care", "infusion")}
+DECISION_CH = {"cleanup": DS_CH, "options": CA_CH}  # the Data Steward approves the cleanup, the Chief Actuary the options
 
 
 def decision(kind, text):
-    """The ONLY way a [Decision] reaches #demo-gd-approvals. One per kind per Day 0, under a file lock, so two
+    """The ONLY way a [Decision] is posted (cleanup to #demo-gd-data-steward, options to #demo-gd-chief-actuary). One per kind per Day 0, under a file lock, so two
     Chief of Staff turns that start together cannot both post (Snowy 2026-12-19: two cleanup posts 30 s apart)."""
     import fcntl
     if kind not in DECISION_KINDS:
@@ -1198,13 +1202,14 @@ def decision(kind, text):
     with open(os.path.join(STATE, "decision.lock"), "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)  # blocking: the second caller waits, then sees the first post
         words = DECISION_KINDS[kind]
-        for m in since_marker(APPROVALS_CH):
+        ch = DECISION_CH[kind]
+        for m in since_marker(ch):
             t = m.get("text", "")
             if "[Decision]" in t and not m.get("thread_ts", m["ts"]) != m["ts"] and any(w in t.lower() for w in words):
                 print(json.dumps({"ok": True, "posted": False, "existing_ts": m["ts"],
                                   "note": f"a {kind} [Decision] is already posted since the last reset; not posting another"}))
                 return 0
-        r = slack("chat.postMessage", channel=APPROVALS_CH, text=text)
+        r = slack("chat.postMessage", channel=ch, text=text)
         print(json.dumps({"ok": r.get("ok"), "posted": bool(r.get("ok")), "ts": r.get("ts"), "error": r.get("error")}))
         return 0 if r.get("ok") else 1
 
@@ -1234,7 +1239,7 @@ def replay():
 # The console (SAR app GOAL_DRIVEN_DEMO.CORE.GD_PRESENTER_CONSOLE) runs the Snowflake-only steps itself and queues the
 # rest in GD_CONSOLE_COMMANDS. This agent runs on the presenter's laptop: it executes those commands (meeting pickup,
 # PR merge + gated deploy, full reset) and keeps GD_CONSOLE_FACTS current (goal state, Slack/Jira/PR links, Plan Ops).
-OFFICE_CH = "C0CSRM36PK9"
+OFFICE_CH = COS_CH  # the Chief of Staff's own channel: kickoff, plan, progress and summaries
 CONSOLE_CMDS, CONSOLE_FACTS = f"{CORE}.GD_CONSOLE_COMMANDS", f"{CORE}.GD_CONSOLE_FACTS"
 
 
@@ -1343,7 +1348,7 @@ def _plain(t):
 def live_feed():
     """The bots' and leaders' latest posts and approval replies since Day 0, newest last, for the app's activity feed."""
     items = []
-    for ch in (OFFICE_CH, APPROVALS_CH):
+    for ch in SLACK_CHANNELS:
         for m in since_marker(ch):
             t = m.get("text", "")
             if t.startswith(SLACK_MARKER):
@@ -1351,11 +1356,11 @@ def live_feed():
             who = next((n for k, n in FEED_ROLES if f"\u2014 {k}" in t or f"- {k}" in t[-40:]), None)
             kind = "ask" if ("[Decision]" in t or t.startswith(PROPOSAL_TAG)) else "bot"
             items.append({"ts": m["ts"], "who": who or "Chief of Staff Bot", "kind": kind, "text": _plain(t)[:600]})
-            if ch == APPROVALS_CH and kind == "ask" and m.get("reply_count"):
+            if ch in APPROVAL_CHS and kind == "ask" and m.get("reply_count"):
                 for r in thread_replies(ch, m["ts"]):
                     rt = r.get("text", "")
                     if re.match(r"^\s*(approve|confirm|reject|hold|adjust)\b", rt, re.I):
-                        role = "Chief Actuary" if (t.startswith(PROPOSAL_TAG) or "opt-1" in t.lower() or "site-of-care" in t.lower()) else "Data Steward"
+                        role = "Data Steward" if ch == DS_CH else "Chief Actuary"
                         items.append({"ts": r["ts"], "who": role, "kind": "human", "text": rt.strip()[:120]})
     items.sort(key=lambda x: float(x["ts"]))
     return items[-30:]
@@ -1385,7 +1390,7 @@ def refresh_console_facts(sf, slow):
                 net_errs.append(fn.__name__)
 
     def slack_links():
-        for ch in (OFFICE_CH, APPROVALS_CH):
+        for ch in SLACK_CHANNELS:
             for m in since_marker(ch):
                 t = m.get("text", "")
                 key = None
@@ -1393,11 +1398,10 @@ def refresh_console_facts(sf, slow):
                     key = "slack_kickoff"
                 elif ch == OFFICE_CH and "plan" in t[:160].lower() and "[Kickoff]" not in t and "tracking whether" not in t:
                     key = "slack_plan"
-                elif ch == APPROVALS_CH and t.startswith(PROPOSAL_TAG):
+                elif ch == CA_CH and t.startswith(PROPOSAL_TAG):
                     key = "slack_proposals"
-                elif ch == APPROVALS_CH and "[Decision]" in t:
-                    key = ("slack_dq_decision" if any(w in t.lower() for w in ("remediate", "duplicate", "double-counted", "counted twice"))
-                           else "slack_options_decision")
+                elif ch in APPROVAL_CHS and "[Decision]" in t:
+                    key = "slack_dq_decision" if ch == DS_CH else "slack_options_decision"
                 if key and (key not in f or key in ("slack_plan", "slack_options_decision")):
                     if key == "slack_proposals" and key in f:
                         continue  # link the first proposal
@@ -1540,9 +1544,9 @@ def _console_run(sf, c):
                      "(line 4), never below the 85% CMS floor (line 6), hearing the same week and every option priced in MLR points and dollars "
                      "(line 8), and saying what drives a move, a data problem or real cost, with nothing changing until she approves (line 10). "
                      "If it contains anything else, do not filter it: post nothing and tell Snowy what it contained. "
-                     "Post [Kickoff] in #demo-gd-actuary-office (C0CSRM36PK9) about the one MLR goal, citing those lines, then run "
+                     "Post [Kickoff] in #demo-gd-chief-of-staff (C0CURBWSFQC) about the one MLR goal, citing those lines, then run "
                      "`python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py goal-proposals \"Q1 MA Pricing Review\"` "
-                     "so the one [Goal proposal] (G1, MLR) lands in #demo-gd-approvals (C0CSRM35MSB). Owners confirm only in #demo-gd-approvals. "
+                     "so the one [Goal proposal] (G1, MLR) lands in #demo-gd-chief-actuary (C0CUPHCPC0H). The Chief Actuary confirms only there. "
                      "Do NOT create any goal: goals are created only after the owner confirms a [Goal proposal]. "
                      "If this turn has no Slack tool, post with demo_ops.py say.")
             code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] Scene 0: meeting transcript handed to Chief of Staff", "notes": notes,
@@ -1576,7 +1580,7 @@ OPS = "python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops
 SLACK_STYLE_NOTE = ("\n\nSlack style (standing rule): lead with the business point in one sentence; money, members and MLR points, "
                     "not systems; no table, view, procedure, batch-ID, SQL or JSON in the post (details in a thread reply or link); "
                     "3-6 lines; a [Decision] = recommendation, impact ($ and MLR pts), what we ruled out, then 'Reply approve or hold'; "
-                    "'we', no bot jargon; sign by role (\u2014 Chief of Staff). Approvals are asked only in #demo-gd-approvals.")
+                    "'we', no bot jargon; sign by role (\u2014 Chief of Staff). Approvals are asked only of the person who owns them: the Chief Actuary in #demo-gd-chief-actuary, the Data Steward in #demo-gd-data-steward, the code owner in GitHub (notice in #demo-gd-code-owner); everything else goes to #demo-gd-chief-of-staff.")
 
 
 def cos_task(title, notes):
@@ -1643,7 +1647,7 @@ def console_wakes(sf, f):
         "part1_met": ("REMEDIATE_BATCH" in ev and mlr["STATUS"] == "on_track" and get("pr_merged")[0] == "true"
                       and get("guard_deployed")[0] == "true" and "FEB_CLOSE" not in ev,
                       "Part 1 goal met: post it",
-                      f"Presenter console: Part 1 is complete. Post ONE message in #demo-gd-actuary-office (C0CSRM36PK9) with `{OPS} say C0CSRM36PK9 - \"...\"`: "
+                      f"Presenter console: Part 1 is complete. Post ONE message in #demo-gd-chief-of-staff (C0CURBWSFQC) with `{OPS} say C0CURBWSFQC - \"...\"`: "
                       f"'[CoS] Part 1 done: MLR is back at *{float(mlr['VALUE']):.1f}%*, inside our 86-87% band, just by removing the double-counted claims. "
                       f"No pricing action was needed.\\nThe code fix that blocks repeat files is reviewed, approved and live (<{get('pr')[1]}|pull request>, "
                       f"logged in Jira {(get('jira')[0] or '').split(' ')[0]}). The data-feed score recovers on its own as the bad day ages out of the 30-day window. \u2014 Chief of Staff' "
@@ -1652,7 +1656,7 @@ def console_wakes(sf, f):
                         "UM Director accepted OPT-1: activate + monitor",
                         f"Plan Operations shows action {acts.get('action_id')} (OPT-1) ACCEPTED by the UM Director. Now, in order: "
                         f"1. `bash ~/Projects/goal-driven-actuary-demo/ops_v11/tests/cos_ops.sh activate {acts.get('action_id')}` (activate_policy via MCP; "
-                        "it is refused unless ACCEPTED). 2. Reply in the options [Decision] thread in #demo-gd-approvals: "
+                        "it is refused unless ACCEPTED). 2. Reply in the options [Decision] thread in #demo-gd-chief-actuary: "
                         "'[CoS] Approved and done: the UM Director accepted the infusion site-of-care policy, and it is now live in Plan Operations. "
                         "It takes effect from the next month-end close. Details in thread. \u2014 Chief of Staff' (put the policy id in a thread reply, not the post). "
                         "Then end your turn: do NOT wait for the mirror and do NOT run monitor-setup; savings monitoring starts automatically once the policy shows ACTIVE. "
@@ -1660,7 +1664,7 @@ def console_wakes(sf, f):
         "review": (get("monitoring")[0] == "on",
                    "Draft next month's review update",
                    "Part 2 is met (UM policy active and monitored). Draft the update for next month's Chief Actuary review and post it in "
-                   f"#demo-gd-actuary-office (C0CSRM36PK9) with `{OPS} say C0CSRM36PK9 - \"[CoS] Draft for next month's review: ...\"`. Cover: "
+                   f"#demo-gd-chief-of-staff (C0CURBWSFQC) with `{OPS} say C0CURBWSFQC - \"[CoS] Draft for next month's review: ...\"`. Cover: "
                    "Part 1 (duplicate resend, MLR breach and recovery, Jira + PR), Part 2 (Feb close OP infusion trend, OPT-1 approved by the "
                    "Chief Actuary, UM Director accepted, policy active, OPT-4 refused below the 85% floor), what is being watched "
                    "(realized savings vs the 40/75/90 ramp, MLR back in band expected as savings realize) and asks for the leaders. Read numbers from "
@@ -1708,7 +1712,7 @@ def console_wakes(sf, f):
     if "fixit" in st["fired"] and get("pr")[1] and "fixit_link" not in st["fired"]:
         st["fired"].append("fixit_link")
         key = (get("jira")[0] or "").split(" ")[0]
-        say(OFFICE_CH, "-", f"[CoS] Fix-it PR for {key}: <{get('pr')[1]}|{get('pr')[0]}>. It goes to the code owner for review.")
+        say(CO_CH, "-", f"[CoS] Code review needed for {key}: <{get('pr')[1]}|{get('pr')[0]}>. It goes to the code owner for review.")
     # Exec story (2026-12-20): the app starts only reset, the hand-off and the two scenarios; the rest follows reality.
     # 1) The code owner merges the fix PR in GitHub -> start the gated PROD deploy (what the old 'merge PR' button did).
     pr_url = get("pr")[1]
@@ -1932,7 +1936,7 @@ def preflight():
 
     def c_slack():
         a = slack("auth.test")
-        h = slack("conversations.history", channel="C0CSRM35MSB", limit=1)
+        h = slack("conversations.history", channel=CA_CH, limit=1)
         return a.get("ok") and h.get("ok"), f"app {a.get('user')}: history {h.get('ok') or h.get('error')}; user token {'set' if slack_user_token() else 'not set (channel clear uses Day-0 marker)'}"
 
     def c_jira():

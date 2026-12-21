@@ -94,14 +94,14 @@ def reply_all(prefix, text, done, must=None, timeout=300):
 
 
 def _reply_once(prefix, text, done, must=None):
-    """Reply as the Slack app in every new thread of #demo-gd-approvals whose parent starts with prefix."""
+    """Reply as the Slack app in every new thread of #demo-gd-chief-actuary whose parent starts with prefix."""
     n = 0
-    for m in d.since_marker(d.APPROVALS_CH):
+    for m in [dict(x, _ch=c) for c in d.APPROVAL_CHS for x in d.since_marker(c)]:
         if m.get("text", "").startswith(prefix) or (prefix in m.get("text", "")[:40]):
             words = must if isinstance(must, (list, tuple)) else ([must] if must else [])
             if m["ts"] in done or (words and not any(w in m.get("text", "").lower() for w in words)):
                 continue
-            r = d.slack("chat.postMessage", channel=d.APPROVALS_CH, thread_ts=m["ts"], text=text)
+            r = d.slack("chat.postMessage", channel=m["_ch"], thread_ts=m["ts"], text=text)
             done.add(m["ts"]); n += r.get("ok", False)
             break  # one approval per gate: the newest matching [Decision] only
     return n
@@ -127,7 +127,7 @@ try:
             res = next((c for c in s["commands"] if c["CMD"] == "reset"), {})
             rec("reset done, Day 0", t is not None and "ALL PASS" in (res.get("RESULT") or ""), f"{t}s, {res.get('RESULT', '')[-120:]}; {mlr(s)}")
         _LOCK = d.run_lock("E2E test e2e_two_part.py")  # after the console reset, which takes the same lock itself
-        done |= {m["ts"] for m in d.since_marker(d.APPROVALS_CH)}
+        done |= {m["ts"] for c in d.APPROVAL_CHS for m in d.since_marker(c)}
 
         # Scene 0
         rec("press 1 Hand to Chief of Staff", press(pg, "play_meeting", "01_meeting"), "")
@@ -196,7 +196,7 @@ except StopRun as e:
     print(f"stopped at first failure: {e}", flush=True)
 
 # Slack hygiene: exactly one top-level [Decision] per kind since the reset (Jeevan's bar, 2026-12-19)
-top = [m for m in d.since_marker(d.APPROVALS_CH) if "[Decision]" in m.get("text", "") and m.get("thread_ts", m["ts"]) == m["ts"]]
+top = [m for m in [dict(x, _ch=c) for c in d.APPROVAL_CHS for x in d.since_marker(c)] if "[Decision]" in m.get("text", "") and m.get("thread_ts", m["ts"]) == m["ts"]]
 kinds = {k: [m["ts"] for m in top if any(w in m["text"].lower() for w in ws)] for k, ws in d.DECISION_KINDS.items()}
 other = [m["ts"] for m in top if not any(m["ts"] in v for v in kinds.values())]
 if not stopped:

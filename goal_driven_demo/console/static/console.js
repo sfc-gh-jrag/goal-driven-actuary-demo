@@ -156,11 +156,11 @@
     const h = $("#handoff"), run = S.pending.includes("play_meeting");
     h.disabled = run || !(S.gates.play_meeting || ovr); h.classList.toggle("running", run);
     h.textContent = run ? "Chief of Staff is reading the notes…" : (S.gates.play_meeting ? "Hand to Chief of Staff" : "Handed to Chief of Staff");
-    // Approvals happen only in #demo-gd-approvals: show the wait and a deep link, never an approve button.
+    // Approvals happen only in #demo-gd-chief-actuary: show the wait and a deep link, never an approve button.
     const pr = S.facts.slack_proposals, live = +((S.facts.goals_live || {}).value || 0) >= 1, w = $("#mnwait");
     w.hidden = !pr && !live;
-    w.innerHTML = live ? '<span class="pill ok">Goal live</span> The Chief Actuary confirmed in #demo-gd-approvals.'
-      : `<span class="pill risk">Waiting for approval in #demo-gd-approvals</span> ${pr && pr.url ? `<a href="${esc(pr.url)}" target="_blank" rel="noopener">Open the goal proposal</a>` : ""}`;
+    w.innerHTML = live ? '<span class="pill ok">Goal live</span> The Chief Actuary confirmed in #demo-gd-chief-actuary.'
+      : `<span class="pill risk">Waiting for approval in #demo-gd-chief-actuary</span> ${pr && pr.url ? `<a href="${esc(pr.url)}" target="_blank" rel="noopener">Open the goal proposal</a>` : ""}`;
     $("#cmdlog").innerHTML = S.commands.map(c => `<li><span class="s ${c.STATUS}">${c.STATUS}</span><span>${LABEL[c.CMD] || c.CMD}</span><span class="r" title="${esc(c.RESULT)}">${esc(c.RESULT || "")}</span></li>`).join("");
   }
   function renderUp() {

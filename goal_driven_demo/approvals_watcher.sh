@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Approvals watcher: Slack replies in #demo-gd-approvals wake GD_Demo_Chief_of_Staff.
+# Approvals watcher: Slack replies in #demo-gd-chief-actuary wake GD_Demo_Chief_of_Staff.
 #   ./approvals_watcher.sh start | stop | status | once | log
 set -uo pipefail
 cd "$(dirname "$0")"

@@ -105,14 +105,14 @@ def reply_all(prefix, text, done, must=None, timeout=300):
 
 
 def _reply_once(prefix, text, done, must=None):
-    """Reply as the Slack app in every new thread of #demo-gd-approvals whose parent starts with prefix."""
+    """Reply as the Slack app in every new thread of #demo-gd-chief-actuary whose parent starts with prefix."""
     n = 0
-    for m in d.since_marker(d.APPROVALS_CH):
+    for m in [dict(x, _ch=c) for c in d.APPROVAL_CHS for x in d.since_marker(c)]:
         if m.get("text", "").startswith(prefix) or (prefix in m.get("text", "")[:40]):
             words = must if isinstance(must, (list, tuple)) else ([must] if must else [])
             if m["ts"] in done or (words and not any(w in m.get("text", "").lower() for w in words)):
                 continue
-            r = d.slack("chat.postMessage", channel=d.APPROVALS_CH, thread_ts=m["ts"], text=text)
+            r = d.slack("chat.postMessage", channel=m["_ch"], thread_ts=m["ts"], text=text)
             done.add(m["ts"]); n += r.get("ok", False)
             break  # one approval per gate: the newest matching [Decision] only
     return n
@@ -185,7 +185,7 @@ try:
         tv = wait_ui(pg, "veil gone", "document.querySelector('#veil').hidden", 60, 2)
         rec("reset panel clears when the reset really finishes", tv is not None, f"{tv}s after")
         _LOCK = d.run_lock("E2E test e2e_exec_story.py")
-        done |= {m["ts"] for m in d.since_marker(d.APPROVALS_CH)}
+        done |= {m["ts"] for c in d.APPROVAL_CHS for m in d.since_marker(c)}
         pg.screenshot(path=f"{OUT}/x0_meeting.png")
 
         # App action 2: hand the meeting to the Chief of Staff Bot
@@ -261,7 +261,7 @@ except StopRun as e:
     print(f"stopped at first failure: {e}", flush=True)
 
 if not stopped:
-    top = [m for m in d.since_marker(d.APPROVALS_CH) if "[Decision]" in m.get("text", "") and m.get("thread_ts", m["ts"]) == m["ts"]]
+    top = [m for m in [dict(x, _ch=c) for c in d.APPROVAL_CHS for x in d.since_marker(c)] if "[Decision]" in m.get("text", "") and m.get("thread_ts", m["ts"]) == m["ts"]]
     kinds = {k: [m["ts"] for m in top if any(w in m["text"].lower() for w in ws)] for k, ws in d.DECISION_KINDS.items()}
     rec("one cleanup and one options request in Slack", all(len(v) == 1 for v in kinds.values()), str(kinds), final=True)
     # what an exec reads in Slack must be consistent: one "Done" per approval thread, and every $ figure a real option's
@@ -270,7 +270,7 @@ if not stopped:
     real = [float(r["M"]) for r in d.sq(f"SELECT ROUND(annual_savings_usd / 1e6, 1) m FROM {d.CORE}.GD_OPTIONS")]
     dones, bad = {}, []
     for ts in sum(kinds.values(), []):
-        reps = [m for m in d.thread_replies(d.APPROVALS_CH, ts) if m["ts"] != ts and (m.get("user") == bot_uid or m.get("bot_id"))]
+        reps = [m for m in d.thread_replies(next((m["_ch"] for m in top if m["ts"] == ts), d.APPROVALS_CH), ts) if m["ts"] != ts and (m.get("user") == bot_uid or m.get("bot_id"))]
         dones[ts] = sum((m.get("text") or "").lstrip("[CoS] ").lower().startswith("done") for m in reps)
         for m in reps:
             for a in _re.findall(r"\$\s?(\d+(?:\.\d+)?)\s?M\b", m.get("text") or ""):

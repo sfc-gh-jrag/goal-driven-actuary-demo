@@ -21,4 +21,4 @@ It is only about MA MLR: no CDAO, data-trust, Jira/PR-process, outpatient or bud
 
 1. Chief of Staff watches MA MLR against the 86-87% band and the 85% floor and checks in Slack.
 2. Any option is priced in MLR points and dollars before it reaches the Chief Actuary.
-3. Nothing moves without approval in #demo-gd-approvals.
+3. Nothing moves without approval in #demo-gd-chief-actuary.

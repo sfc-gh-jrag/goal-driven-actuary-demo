@@ -3,8 +3,8 @@
 Decision (Jeevan, 2026-12-18): no Zoom recording, no clip, no live call. The console opens on a **meeting-notes card**.
 **MLR-only (Jeevan, 2026-12-18):** one goal, G1 (Chief Actuary): keep MA MLR in the 86-87% band, guardrail the 85% CMS floor. No CDAO goal and no outpatient target.
 Button **Hand to Chief of Staff**: the CoS reads the notes and posts ONE `[Goal proposal]` (G1) in
-#demo-gd-approvals (C0CSRM35MSB). Each number is traced to the line it came from (`from line 1: "eighty-six and a half"`).
-Jeevan replies `confirm` in that thread, **in #demo-gd-approvals only**, and the goal goes live (MLR on_track, Day 0). Then Part 1 starts.
+#demo-gd-chief-actuary (C0CUPHCPC0H). Each number is traced to the line it came from (`from line 1: "eighty-six and a half"`).
+Jeevan replies `confirm` in that thread, **in #demo-gd-chief-actuary only**, and the goal goes live (MLR on_track, Day 0). Then Part 1 starts.
 Part 1 (duplicate batch B-DUP-0917, Jira, fix PR, gated deploy) is the driver of the MLR breach under G1.
 **The meeting itself is only about MLR** (Jeevan, 2026-12-18): band, floor, priced options, approval. It has no CDAO, data-trust, Jira/PR-process, outpatient or budget lines; those are not filtered out, they were never said.
 
@@ -28,18 +28,18 @@ Attendees: Chief Actuary, Actuarial team
 - No media slot and no "Clip not configured" path. `fallback_summary.json` becomes the summary above (`source: meeting-notes`).
 
 ## Approvals rule (standing, Jeevan 2026-12-18): applies to the console, TALK_TRACK and every bot
-Every approval or decision goes ONLY to #demo-gd-approvals (C0CSRM35MSB) as a `[Decision]` post. That covers
+Every approval or decision goes ONLY to #demo-gd-chief-actuary (C0CUPHCPC0H) as a `[Decision]` post. That covers
 goal confirmation (G1), Jira remediation, option approval, PR merge and the PROD release. Never ask for one in the
-SnowBots group chat; bots there say at most "approval requested in #demo-gd-approvals: <link>".
-- Console: each approval step shows "Waiting for approval in #demo-gd-approvals" with a deep link to that post.
+SnowBots group chat; bots there say at most "approval requested in #demo-gd-chief-actuary: <link>".
+- Console: each approval step shows "Waiting for approval in #demo-gd-chief-actuary" with a deep link to that post.
   It has no approve button and no group-chat prompt.
-- TALK_TRACK: approvals are narrated as "the [Decision] lands in #demo-gd-approvals" and nowhere else.
+- TALK_TRACK: approvals are narrated as "the [Decision] lands in #demo-gd-chief-actuary" and nowhere else.
 
 ## Bots talk in the GD group chat (standing rule, Jeevan 2026-12-18)
 The SnowBots group conversation with the six GD demo bots is where the bots talk to each other. Every plan, handoff,
 question, finding and status update happens there, visibly, by @mention ("@GD_Data_Quality_Lineage please check the
 September feed"). There are no private DMs, and the task board is never the only record. Group messages follow the Slack
-style guide (short, human, signed by role). Approvals stay in Slack #demo-gd-approvals (the group only links to them),
+style guide (short, human, signed by role). Approvals stay in Slack #demo-gd-chief-actuary (the group only links to them),
 and leadership updates stay in the Slack channels.
 - Console: the **"Bots at work"** link opens that group chat. Its URL comes from the config value `GD_GROUP_CHAT_URL`
   (SnowBots group conversation link). Until it's set, the link is hidden, not broken.
