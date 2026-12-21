@@ -406,6 +406,11 @@
       $("#veil").hidden = true; toast(ok ? "Reset complete. Everything is back at the start." : "Reset finished with a problem. Check the backup console.", 6000);
       show(0); return;
     }
+    // the click never became a reset (no command row 30 s on, e.g. the laptop helper was restarting): say so, don't spin forever
+    if (resetAt && !cmd && S && Date.now() - resetAt > 30000 && !S.commands.some(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS))) {
+      resetAt = 0; resetId = 0; ss.removeItem("gdx.resetAt"); ss.removeItem("gdx.resetId");
+      $("#veil").hidden = true; toast("The reset didn't start. Check the Live light, then press Reset again.", 8000); return;
+    }
     const other = S && S.commands.find(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS));
     if (!resetAt && other) {   // started from another window (or the test): follow that reset here too
       resetId = +other.CMD_ID; resetAt = Date.now();   // the command's timestamp is in the account's zone: time from first sight
@@ -420,6 +425,8 @@
     // a finished report from the previous reset is stale while this one is still pending or running
     const live = S && S.commands.find(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS));
     if (prog && prog.verify && live) prog = null;
+    // only this reset's own report counts: an older, all-green report must not show while this one runs (2026-12-21)
+    if (prog && (!prog._at || Date.parse(prog._at) < resetAt - 15000)) prog = null;
     if (prog && Object.keys(prog).length) {
       const RANK = {"": 0, on: 1, ok: 2, err: 2}, key = "gdx.rsmax." + resetId, best = JSON.parse(ss.getItem(key) || "{}");
       $$("#rs li").forEach((li, i) => {

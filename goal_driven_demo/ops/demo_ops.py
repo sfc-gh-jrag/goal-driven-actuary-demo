@@ -518,7 +518,7 @@ def reset(execute):
 
     timings = {}
 
-    progress = {}
+    progress = {"_at": started}  # the console shows only the report of the reset it started
 
     def report(name, st):
         """Live reset progress for the app's panel (fact reset_progress; the console stage keeps it)."""
