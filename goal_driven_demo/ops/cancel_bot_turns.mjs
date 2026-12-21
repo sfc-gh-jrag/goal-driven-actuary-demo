@@ -9,7 +9,7 @@ const RECENT_MS = 6 * 3600 * 1000; // only chats touched in the last 6 h can sti
 const chats = new Map();
 for (const bot of BOTS) {
   const r = await fetch(`${BASE}/sessions?botId=${bot}`);
-  for (const s of (await r.json()).sessions || []) {
+  for (const s of ((await r.json()).sessions || []).filter((x) => x.personaId === bot)) {
     if (s.chatUri && (s.lastAt || 0) > Date.now() - RECENT_MS) chats.set(s.chatUri, { bot, title: (s.title || "").slice(0, 60) });
   }
 }
