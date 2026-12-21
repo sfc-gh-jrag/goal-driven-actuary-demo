@@ -413,7 +413,7 @@
     }
     $("#veil").hidden = !resetAt;
     if (!resetAt) return;
-    const sec = (Date.now() - resetAt) / 1000, n = 6, k = Math.min(n - 1, Math.floor(sec / 12));
+    const sec = (Date.now() - resetAt) / 1000;
     // real progress from the reset itself (fact reset_progress); timed estimate only until the first report arrives
     let prog = null; try { prog = JSON.parse(F("reset_progress").value || "null"); } catch (e) {}
     const ROWS = [["quiesce"], ["sim"], ["ops", "slack"], ["jira", "v1.2", "drive", "tasks"], ["goals", "watcher", "console"], ["verify"]];
@@ -429,7 +429,7 @@
         best[i] = c; li.className = c;
       });
       ss.setItem(key, JSON.stringify(best));
-    } else $$("#rs li").forEach((li, i) => { li.className = i < k ? "ok" : i === k ? "on" : ""; });
+    } else $$("#rs li").forEach((li, i) => { li.className = i === 0 ? "on" : ""; });   // no report yet: only the first row is under way (a timed guess ran ahead of the real reset, 2026-12-21)
     $("#rst").textContent = `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")} elapsed`;
   }
   setInterval(() => { if (resetAt) renderVeil(); }, 1000);

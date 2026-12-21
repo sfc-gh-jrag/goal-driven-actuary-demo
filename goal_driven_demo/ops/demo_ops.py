@@ -789,6 +789,7 @@ def reset(execute):
                ("drive", drive_clean), ("watcher", watcher)],
               [("v1.2", v12), ("goals", goals), ("console", console)]]
     if execute:  # nothing is touched if a service is unreachable: a half reset is worse than none
+        report("quiesce", "running")  # first progress write at once, so the console shows the real stage from the start
         try:
             online()
         except SystemExit as e:
