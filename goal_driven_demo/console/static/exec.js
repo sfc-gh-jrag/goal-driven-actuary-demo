@@ -70,8 +70,9 @@
     show(1); if (S && !S.gates.play_meeting) return;
     if (!(await send("play_meeting")) && S && S.gates.play_meeting) show(0);
   });
-  $("#b-live").addEventListener("click", () => send("feed_resend"));
-  $("#b-spike").addEventListener("click", () => send("feb_close"));
+  // starting a scenario moves the presenter to the screen where it plays out, so the live paths are on screen (2026-12-21)
+  $("#b-live").addEventListener("click", async () => { if (await send("feed_resend")) show(3); });
+  $("#b-spike").addEventListener("click", async () => { if (await send("feb_close")) show(4); });
   // Reset: warn first if a bot is mid-task (the reset waits for it to finish, which can take a few minutes)
   const ask = (title, body, yes, no) => new Promise(done => {
     const m = $("#ask"); $("#ask-t").textContent = title; $("#ask-b").textContent = body;
