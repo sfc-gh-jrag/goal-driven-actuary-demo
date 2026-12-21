@@ -178,13 +178,40 @@
       : `<span class="lpill ${it.human ? "h" : it.k}">${it.human ? "Waiting on " + it.w : it.w}</span><b>${it.t}</b><span class="lmut">${it.d || ""}</span>${link}`;
   }
 
+  // ---- per-step timer (Jeevan 2026-12-21: "where are we losing time"). A step starts when it becomes the current one
+  // and ends when it is done. Kept per run (the reset's start time) in localStorage and sent to /api/timings.
+  const runKey = () => { try { return (JSON.parse(F("reset_progress").value || "{}")._at) || "run"; } catch (e) { return "run"; } };
+  let TM = {run: null, steps: {}}, tmSent = 0;
+  const tmLoad = () => { const r = runKey(); if (TM.run !== r) { TM = JSON.parse(localStorage.getItem("gdx.tm." + r) || "null") || {run: r, steps: {}}; } };
+  const tmSave = () => { localStorage.setItem("gdx.tm." + TM.run, JSON.stringify(TM));
+    if (Date.now() - tmSent > 15000) { tmSent = Date.now();
+      fetch("/api/timings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({run: TM.run,
+        steps: Object.entries(TM.steps).map(([k, v]) => ({step: k, start: v.s, end: v.e || null, secs: Math.round(((v.e || Date.now()) - v.s) / 1000), done: !!v.e}))})}).catch(() => {}); } };
+  const tmFmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
+  function tmTrack(ol, items, firstOpen) {
+    tmLoad(); let dirty = false;
+    items.forEach((it, i) => {
+      const k = (ol.id || "f") + " · " + (i + 1) + " · " + it.w + ": " + it.t.replace(/ · \d.*$/, "");
+      const v = TM.steps[k];
+      if (!v && (i === firstOpen || it.done)) { TM.steps[k] = {s: Date.now(), e: it.done ? Date.now() : 0, seen: i === firstOpen}; dirty = true; }
+      else if (v && it.done && !v.e) { v.e = Date.now(); dirty = true; }
+      it._tm = TM.steps[k];
+    });
+    if (dirty || firstOpen >= 0) tmSave();
+  }
+  function tmLabel(it, isCur) {
+    const v = it._tm; if (!v) return "";
+    if (v.e && v.e - v.s < 1500 && !v.seen) return "";            // already done when this screen first saw it: no real timing
+    return `<span class="tm${v.e ? "" : " run"}" title="Time this step took">⏱ ${tmFmt((v.e || Date.now()) - v.s)}${v.e ? "" : "…"}</span>`;
+  }
   function flow(ol, items) {
     // state: done | live (bots working) | wait (waiting on a person) | todo
     let firstOpen = items.findIndex(it => !it.done);
+    tmTrack(ol, items, firstOpen);
     ol.innerHTML = items.map((it, i) => {
       const st = it.done ? "done" : (i === firstOpen && it.active ? (it.human ? "live wait" : "live") : "");
       const link = it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "";
-      return `<li class="${st}${i === firstOpen ? " cur" : ""}"><span class="dot">${i + 1}</span><b><span class="who ${it.k}">${it.w}</span>${it.t}${it.sim ? '<span class="sim">simulated</span>' : ""}${link}</b><span>${it.d}</span></li>`;
+      return `<li class="${st}${i === firstOpen ? " cur" : ""}"><span class="dot">${i + 1}</span><b><span class="who ${it.k}">${it.w}</span>${it.t}${it.sim ? '<span class="sim">simulated</span>' : ""}${link}${tmLabel(it, i === firstOpen)}</b><span>${it.d}</span></li>`;
     }).join("");
     lanes(ol.parentElement, items, firstOpen);
     const cur = ol.querySelector("li.cur");

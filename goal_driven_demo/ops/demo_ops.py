@@ -516,6 +516,14 @@ def reset(execute):
     print(f"Goal-Driven Actuary demo reset: {mode}")
     errors = []
     started = datetime.now(timezone.utc).isoformat()
+    if execute:  # keep the finished run's per-step timings before the facts are cleared (2026-12-21)
+        try:
+            tv = val(f"SELECT value FROM {CORE}.GD_CONSOLE_FACTS WHERE key = 'step_timings'")
+            if tv:
+                with open(os.path.join(STATE, "step_timings_history.jsonl"), "a") as fh:
+                    fh.write(json.dumps({"saved_at": started, **json.loads(tv)}) + "\n")
+        except Exception as e:  # timings are diagnostic: never block the reset
+            print("   timings archive:", str(e)[:120])
     if execute:  # first thing: every fact refresh from now on counts only this run (2026-12-20: #17 leaked into run 11)
         save_state("last_reset.json", {"at": started, "running": True})
 
@@ -1994,6 +2002,17 @@ if __name__ == "__main__":
         sys.exit(dq_incident())
     if cmd == "remediate":
         sys.exit(remediate(*sys.argv[2:4]))
+    if cmd == "timings":  # per-step timings of the current run (or --last for the last archived one), slowest first
+        if "--last" in sys.argv:
+            rows = open(os.path.join(STATE, "step_timings_history.jsonl")).read().strip().splitlines()
+            t = json.loads(rows[-1]) if rows else {}
+        else:
+            t = json.loads(val(f"SELECT value FROM {CORE}.GD_CONSOLE_FACTS WHERE key = 'step_timings'") or "{}")
+        steps = sorted(t.get("steps", []), key=lambda x: -x["secs"])
+        print(f"run {t.get('run')}: {len(steps)} steps, {sum(x['secs'] for x in steps) // 60} min in total")
+        for x in steps:
+            print(f"  {x['secs'] // 60:3d}m {x['secs'] % 60:02d}s  {'done' if x['done'] else 'RUNNING'}  {x['step']}")
+        sys.exit(0)
     if cmd == "fixit-pr":
         k = sys.argv[2] if len(sys.argv) > 2 else ""
         if not re.fullmatch(r"COCD-\d+", k):  # 2026-12-20: `fixit-pr --help` opened PR #18 titled "(--help)"

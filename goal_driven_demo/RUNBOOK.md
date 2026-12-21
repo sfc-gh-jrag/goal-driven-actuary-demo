@@ -32,14 +32,14 @@ The console header shows **Agent live / offline**.
 | Button (gated in order) | Runs | What happens |
 |---|---|---|
 | 1 Play goal-setting meeting | agent | Plays `console/static/clips/<file>.mp4` if present (or fact `config_meeting_clip_url`), then starts the CoS Zoom pickup task; with no clip it starts the pickup from the transcript. [Kickoff] + [Goal proposal]s; leaders approve in Slack |
-| 2 Claims vendor resends September file | app | `GD_SIM_FEED_RESEND()`: file 0917 lands in `INTAKE.CLAIMS_INBOX` and goes through PROD `LOAD_INBOX_BATCH`. Baseline code loads 1,842 duplicates: **MLR 86.83 → 88.43 breach** (OP $453.63, SLA 99.33 at_risk). After the fix, the same button proves the guard (all rejected) |
+| 2 Claims vendor resends September file | app | `GD_SIM_FEED_RESEND()`: file 0917 lands in `INTAKE.CLAIMS_INBOX` and goes through PROD `LOAD_INBOX_BATCH`. Baseline code loads 1,842 duplicates: **MLR 86.83 → 88.43 breach** (OP $453.63). After the fix, the same button proves the guard (all rejected) |
 | 2b Approve + merge PR | agent | `demo_ops.py release <pr>`: code-owner approve, merge, gated `dcm_deploy_prod.yml` |
 | 3 Run February close | app | `GD_SIM_FEB_CLOSE()`: genuine Lakeside OP infusion trend + one close. **MLR 88.66 breach, OP $387.32 (+27.3%), SLA 100, PHI 100** (all DQ clean). Options: forward 88.87; OPT-1 −2.37 → **86.50**; OPT-4 → 84.70 floor-blocked |
 | 4 Fast-forward 3 closes (simulated) | app | `GD_SIM_FAST_FORWARD(3)`: realized vs 40/75/90 ramp in `GD_V_REALIZATION_MONITOR`; MLR **87.00 on_track** |
 | Reset to Day 0 | agent | `demo_ops.py reset --yes` (sim, Plan Ops + mirror, Slack, Jira, PR/branch/main/DCM, tasks, goals, console tables) + verify |
 
 **Goals met:** Part 1 = remediated, MLR back in band, PR merged and guard deployed. Part 2 = UM policy ACTIVE (mirror) + monitoring on
-(`demo_ops.py monitor-setup`), not MLR back in band. Tier-1 SLA stays at_risk ~30 days after the resend day (it really failed).
+(`demo_ops.py monitor-setup`), not MLR back in band.
 
 **Seed retune (v2):** B-LKS-0917 LAB lines ~$96 (was ~$14) and Dec-2026 OP base scale 0.515 (was 0.93): Day 0 stays 86.83 / OP $304.97,
 and the resend alone breaches. Test: `sql/10_tests_v2.sql`. Console tests: `console/tests/ui_test.py` (fit at 1280x720 / 1440x900 / 1920x1080,
@@ -127,9 +127,6 @@ CALL GD_SIM_RESET();
 |---|---|---|---|
 | MLR rolling 3m | 86.81% | 86-87 (floor 85) | on_track |
 | MA OP PMPM vs priced | $303.48 | $303 | on_track |
-| Tier-1 SLA (30d) | 100% | 100 | on_track |
-| PHI masked | 100% | 100 | on_track |
-| Spend vs budget (3m) | 100.55% | <= 101 | on_track |
 
 ### (b) OP PMPM spike
 ```sql
@@ -139,9 +136,6 @@ CALL GD_SIM_INJECT('pmpm_spike');
 |---|---|---|
 | MLR rolling 3m | 89.00% | breach |
 | MA OP PMPM | $506.19 (+67.1% vs $303) | breach |
-| Tier-1 SLA | 100% | on_track |
-| PHI masked | 100% | on_track |
-| Spend vs budget | 103.09% ($16.45M vs $15.96M) | breach |
 
 ### (c) Duplicate batch
 ```sql
@@ -149,15 +143,12 @@ CALL GD_SIM_INJECT('dup_batch');   -- 1,842 rows of B-DUP-0917 land in GD_CLAIMS
 -- Data Quality detects (1,842 dup claim/line keys), opens a Jira incident, [Decision] -> approve, then:
 CALL GD_SP_REMEDIATE_BATCH('B-DUP-0917');   -- REMEDIATED, removed 1842, MLR 89.23 -> 89.00, OP PMPM 527.41 -> 506.19
 ```
-Before remediation: MLR 89.23% breach, OP PMPM $527.41, SLA 99.33% at_risk, spend 103.35%. Same status fingerprint as after, so the heartbeat logic is unchanged. `GD_SP_REMEDIATE_BATCH('B-LKS-0917')` returns `NOTHING_TO_REMEDIATE` (the clean original is never touched). After remediation:
+Before remediation: MLR 89.23% breach, OP PMPM $527.41. Same status fingerprint as after, so the heartbeat logic is unchanged. `GD_SP_REMEDIATE_BATCH('B-LKS-0917')` returns `NOTHING_TO_REMEDIATE` (the clean original is never touched). After remediation:
 
 | Metric | Value | Status |
 |---|---|---|
 | MLR rolling 3m | 89.00% | breach (the duplicates are removed; the spike remains) |
 | MA OP PMPM | $506.19 | breach |
-| Tier-1 SLA | 99.33% (2027-01-05 HOSPITAL_837_LAKESIDE 1842 dup rows) | at_risk |
-| PHI masked | 100% | on_track |
-| Spend vs budget | 103.09% | breach |
 
 The spike and the duplicate batch are separate populations (Lakeside OP, service month Dec-2026):
 
@@ -355,7 +346,7 @@ Tip: `snow dcm` ignores `--role` for `create`; grant ownership of the project to
 ### v1.2 split: Jira fixes the data, the PR fixes the system (approved by Jeevan 2026-12-17)
 
 **1. Bad batch = operational maintenance: Jira, no code change, no PR.** Owner: GD_Data_Quality_Lineage.
-1. Detect B-DUP-0917: `SELECT COUNT(*) FROM (SELECT claim_id,line_no FROM GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*)>1)` = 1,842 keys, all a copy of the clean original B-LKS-0917 (LAB, $25,403 paid). Impact: MLR +0.23 pts (89.00 → 89.23), OP PMPM +$21.22 ($506.19 → $527.41), SLA 99.33% at_risk.
+1. Detect B-DUP-0917: `SELECT COUNT(*) FROM (SELECT claim_id,line_no FROM GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*)>1)` = 1,842 keys, all a copy of the clean original B-LKS-0917 (LAB, $25,403 paid). Impact: MLR +0.23 pts (89.00 → 89.23), OP PMPM +$21.22 ($506.19 → $527.41).
 2. Open a Jira **Incident** in COCD, parent epic COCD-8, label `gd-demo`, with the evidence: dup key count, sample keys, original batch, MLR/PMPM impact. Name the ticket in the [Decision].
 3. The Chief of Staff posts a [Decision] in #demo-gd-chief-actuary (C0CUPHCPC0H): "remediate B-DUP-0917". Nothing runs before approval.
 4. On approve: `CALL GOAL_DRIVEN_DEMO.CORE.GD_SP_REMEDIATE_BATCH('B-DUP-0917')`, which quarantines, audits, reruns the close and refreshes the views.
@@ -426,8 +417,8 @@ MCP calls (Jira, Drive) reuse the SnowBots connector OAuth tokens in `~/.snowfla
 3. **Preflight**: `bash demo_preflight.sh` → `ALL PASS`: connection YMB40475, warehouse, Plan Ops `/healthz` + MCP tools, mirror lag, 6/6 gd-* bots, fingerprint heartbeat enabled, watcher polling (<90 s), Slack + Jira auth, **GitHub (gh as sfc-gh-jrag, tags demo-baseline/demo-fix, workflows)**, **DCM PROD plan from demo-baseline = no changes**, then Day-0 data. If you (re)created the heartbeat, wait for one logged run on Day 0 before step 5 (see the step-2 FAIL note above).
 4. **Opening**: press **Hand to Chief of Staff** on the console meeting-notes card → `[Kickoff]` in #demo-gd-chief-of-staff, then ONE `[Goal proposal]` (G1, MLR) in #demo-gd-chief-actuary.
 4a. **Approve the goal**: reply `confirm` (or `adjust <change>`) in the `[Goal proposal]` thread in #demo-gd-chief-actuary. Expect 1 proposal, then 1 live goal.
-5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → `dup_batch (1842 lines loaded)`. MLR **89.23%** breach, OP PMPM **$527.41**, SLA 99.33% at_risk, spend 103.35% breach (the duplicates are still loaded). The heartbeat wakes the Chief of Staff within one 5-minute period (~4 min in tests), and **with no prompt from you** it posts its plan for the live goals G1/G2 in #demo-gd-chief-of-staff ("bad data or bad code?") and tasks the specialists. Each goal logs an `attention` check.
-6. **Act A, data fix in Jira** (~2 min): Data Quality runs `dq-incident` → Jira **COCD-n** `[Incident] Duplicate claims batch B-DUP-0917: 1,842 lines already loaded (Lakeside Health)`, a Bug under COCD-8 with the evidence. The Chief of Staff posts `[Decision] remediate B-DUP-0917 (Jira COCD-n)` in #demo-gd-data-steward. **Reply `approve` in that thread** (you are the Claims Data Steward). About 60 s later Data Quality runs `remediate`: REMEDIATED, 1,842 removed, MLR **89.23 → 89.00**, OP **$527.41 → $506.19**, SLA 99.33 unchanged. COCD-n gets the before/after table and moves to **Done**, and the thread gets `[CoS] Remediated ...`. Show the Jira ticket.
+5. **Event**: `CALL GD_SIM_INJECT('pmpm_spike'); CALL GD_SIM_INJECT('dup_batch');` → `dup_batch (1842 lines loaded)`. MLR **89.23%** breach, OP PMPM **$527.41** breach (the duplicates are still loaded). The heartbeat wakes the Chief of Staff within one 5-minute period (~4 min in tests), and **with no prompt from you** it posts its plan for the live goals G1/G2 in #demo-gd-chief-of-staff ("bad data or bad code?") and tasks the specialists. Each goal logs an `attention` check.
+6. **Act A, data fix in Jira** (~2 min): Data Quality runs `dq-incident` → Jira **COCD-n** `[Incident] Duplicate claims batch B-DUP-0917: 1,842 lines already loaded (Lakeside Health)`, a Bug under COCD-8 with the evidence. The Chief of Staff posts `[Decision] remediate B-DUP-0917 (Jira COCD-n)` in #demo-gd-data-steward. **Reply `approve` in that thread** (you are the Claims Data Steward). About 60 s later Data Quality runs `remediate`: REMEDIATED, 1,842 removed, MLR **89.23 → 89.00**, OP **$527.41 → $506.19**. COCD-n gets the before/after table and moves to **Done**, and the thread gets `[CoS] Remediated ...`. Show the Jira ticket.
 7. **Act B, code fix as a PR** (~2 min, runs alongside the next acts): Fix-it runs `fixit-pr COCD-n` → PR **#n** `fix(intake): reject claim lines already loaded instead of loading them twice (COCD-n)`, author github-actions[bot], opened in ~25 s and linked from COCD-n. About 45 s later the CI plan comment appears: `DCM Plan to PROD successful`, `ALTER PROCEDURE GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)`, `Planned 1 entity (0 to create, 1 to alter, 0 to drop)`. The Chief of Staff posts the PR link in #demo-gd-chief-of-staff.
 8. **Release** (you, as code owner and release owner, ~2 min): on PR #n click **Review changes → Approve**, then **Merge pull request**. In Actions → **Intake DCM: deploy to PROD** → Run workflow, `pr_number` = n. The `approvals` job checks that you are a release owner and that a code owner other than the author approved, then PROD runs plan → deploy (drops blocked) → **`snow dcm test` PASS** (1m45s in tests). Shortcut: `python3 ops/demo_ops.py release n`.
 9. **Replay**: `python3 ops/demo_ops.py replay` → `Batch B-DUP-0917: loaded 0, rejected 1842 duplicate lines`, `NO_DUPLICATE_CLAIM_LINES` PASS. The scorecard doesn't move (MLR 89.00%). *"Jira fixed the data; the PR makes sure it can't happen again."*

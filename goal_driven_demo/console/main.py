@@ -319,6 +319,18 @@ async def command(request: Request):
     return {"ok": True, "cmd_id": cmd_id, "runner": runner}
 
 
+@app.post("/api/timings")
+async def timings(request: Request):
+    """Per-step timings the presenter screen measured (start when a step became current, end when it was done),
+    kept in GD_CONSOLE_FACTS 'step_timings' so a run's slow steps can be read afterwards (Jeevan 2026-12-21)."""
+    body = await request.json()
+    v = json.dumps({"run": str(body.get("run", ""))[:40], "steps": body.get("steps", [])[:80]})[:60000]
+    q(f"MERGE INTO {CORE}.GD_CONSOLE_FACTS t USING (SELECT 'step_timings' k, %s v) s ON t.key = s.k "
+      "WHEN MATCHED THEN UPDATE SET value = s.v, updated_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ "
+      "WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.k, s.v)", (v,))
+    return {"ok": True}
+
+
 @app.get("/")
 def index():
     """Exec story (default): the guided Goal-Driven Enterprise story, driven by live demo state."""

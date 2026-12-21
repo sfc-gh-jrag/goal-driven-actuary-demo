@@ -1,7 +1,7 @@
 # Goal-Driven Actuary Demo v2: Talk Track (two-part story, ~12 min)
 
 Illustrative synthetic data on a $5B Medicare Advantage book. Voice: Kokoro af_heart.
-Say: "Cortex" = KOR-tex; MLR = M-L-R; PMPM = P-M-P-M; IBNR = I-B-N-R; CMS = C-M-S; CDAO = C-D-A-O; UM = U-M.
+Say: "Cortex" = KOR-tex; MLR = M-L-R; PMPM = P-M-P-M; IBNR = I-B-N-R; CMS = C-M-S; UM = U-M.
 Drive it all from the **GD Presenter Console** (share only the console; pop out the notes with **Notes ↗** or **P**).
 Each section matches one console narrative card. Times are approximate.
 
