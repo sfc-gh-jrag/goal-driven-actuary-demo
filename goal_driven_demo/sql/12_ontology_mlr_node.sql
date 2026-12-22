@@ -1,0 +1,16 @@
+-- Goal-Driven Actuary :: 12 Business Ontology node for the governed MLR (run once; NOT part of install.sql:
+-- the ontology lives at account level and these calls are not idempotent).
+-- Created 2026-12-22: termId 116324238661 in domain Finance and Actuarial (454391748), ACTIVE.
+-- Run after 11_ontology_mlr.sql. Payload = description/synonyms/formula below.
+-- SELECT SYSTEM$DRAFT_ONTOLOGY_TERM('{"name":"Rolling 3-Month MLR","domainId":"454391748","itemKind":"METRIC",
+--   "description":"Management medical loss ratio used to run the MLR goal at each month-end close: incurred claims (paid to date plus IBNR, completion-factor method) over earned premium for the 3 service months ending at the close month, as a percent. Target band 86-87%, floor 85% (a result below the floor is refused as under-reserving, not a win). Includes IBNR, so it is not comparable with paid-based Simple MLR, and it is not the Regulatory MLR (no QIE, tax and fee netting, credibility or 3-year averaging).",
+--   "synonyms":["MLR","Medical Loss Ratio","Rolling MLR","Goal MLR"],
+--   "formula":"SUM(paid_to_date + ibnr) / SUM(premium) * 100 over the 3 service months ending at the close month, GROUP BY service_month",
+--   "exclusions":["service months after the current close","quarantined duplicate claim batches"],
+--   "formulaSource":"GOAL_DRIVEN_DEMO.CORE.GD_SV_MLR","hasSvRepresentation":true,"sourceType":"MANUAL"}');
+-- SELECT SYSTEM$APPROVE_ONTOLOGY_TERM('<termId>');
+-- SELECT SYSTEM$CREATE_ONTOLOGY_ASSOCIATION('<termId>','{"refType":"SEMANTIC_VIEW","fqn":"GOAL_DRIVEN_DEMO.CORE.GD_SV_MLR","subObjectType":"METRIC","entityQualifier":"MLR","subObjectName":"ROLLING_3M_MLR_PCT"}','RELATED_SEMANTIC_VIEW');
+-- SELECT SYSTEM$CREATE_ONTOLOGY_RELATIONSHIP('454391604','<termId>','DERIVES','','MANUAL');      -- Premium derives it
+-- SELECT SYSTEM$CREATE_ONTOLOGY_RELATIONSHIP('<termId>','454391796','RELATED_TO','','MANUAL');   -- vs Simple MLR
+-- Teardown note: dropping GOAL_DRIVEN_DEMO leaves the binding dangling (not revalidated). To retire the node:
+-- SELECT SYSTEM$UPDATE_ONTOLOGY_TERM('116324238661','{"status":"DELETED"}');
