@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goal-Driven console · 3 options for live activity</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#1b2430;--mute:#5b6778;--line:#e2e7ef;--blue:#29b5e8;--navy:#11567f;--green:#1f9d55;--amber:#d98e04;--red:#d64545;--code:#0f1720;--codeink:#d6e2ef}
+[data-theme=dark]{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--mute:#9aa7b4;--line:#2a313c;--code:#0a0e14;--codeink:#cfe3f5}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,Segoe UI,Inter,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:16px;padding:18px 28px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+header h1{font-size:19px;margin:0;flex:1}header p{margin:0;color:var(--mute);font-size:13px}
+button.t{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+main{max-width:1280px;margin:0 auto;padding:22px 28px 60px}
+.intro{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-bottom:22px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.box h3{margin:0 0 8px;font-size:15px}.box ul{margin:6px 0 0 18px;padding:0}.box li{margin:3px 0}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:2px 9px;margin-right:6px;background:#e8f6fc;color:var(--navy)}
+[data-theme=dark] .tag{background:#123448;color:#9fdcf5}
+section.opt{background:var(--card);border:1px solid var(--line);border-radius:16px;margin:0 0 24px;overflow:hidden}
+.oh{display:flex;align-items:baseline;gap:12px;padding:16px 22px;border-bottom:1px solid var(--line)}
+.oh .n{font-size:13px;font-weight:700;color:#fff;background:var(--blue);border-radius:8px;padding:3px 10px}
+.oh h2{margin:0;font-size:18px;flex:1}.oh .fit{font-size:13px;color:var(--mute)}
+.ob{display:grid;grid-template-columns:1.55fr 1fr;gap:0}
+.stage{padding:18px;border-right:1px solid var(--line);min-height:330px;position:relative}
+.notes{padding:16px 20px;font-size:14px}.notes h4{margin:10px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.notes ul{margin:0 0 0 18px;padding:0}.notes li{margin:2px 0}
+.mock{font-size:11px;color:var(--mute);position:absolute;right:14px;top:10px}
+/* option 1 */
+.o1{display:grid;grid-template-columns:1fr 290px;gap:14px;height:300px}
+.flow{border:1px dashed var(--line);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
+.feed{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.feed .fh{font-size:12px;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.feed .fl{flex:1;overflow:hidden;display:flex;flex-direction:column-reverse;padding:6px}
+.ev{font-size:12px;border-radius:8px;padding:6px 8px;margin:3px 0;border-left:3px solid var(--blue);background:rgba(41,181,232,.07);animation:in .5s ease both}
+.ev b{font-weight:600}.ev .k{font-size:10px;color:var(--mute);float:right}
+.ev.sql{border-color:var(--navy)}.ev.sql code{display:block;font:11px/1.35 ui-monospace,Menlo,monospace;margin-top:3px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.hum{border-color:var(--amber);background:rgba(217,142,4,.08)}.ev.ok{border-color:var(--green);background:rgba(31,157,85,.08)}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.live{display:inline-flex;align-items:center;gap:5px;color:var(--green)}.live:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+/* option 2 */
+.o2{position:relative;height:300px}
+.o2 svg{width:100%;height:100%}
+.node rect{fill:var(--card);stroke:var(--line);stroke-width:1.5;rx:10}
+.node text{fill:var(--ink);font-size:12px;font-weight:600}
+.node.on rect{stroke:var(--blue);stroke-width:2.5;filter:drop-shadow(0 0 6px rgba(41,181,232,.55))}
+.edge{stroke:var(--line);stroke-width:2;fill:none}.edge.on{stroke:var(--blue)}
+.pkt{fill:var(--blue)}
+.bubble{position:absolute;max-width:230px;font-size:12px;background:var(--card);border:1px solid var(--blue);border-radius:10px;padding:7px 9px;box-shadow:0 6px 18px rgba(0,0,0,.12);animation:in .4s both}
+.bubble .who{font-size:10px;font-weight:700;color:var(--navy)}
+[data-theme=dark] .bubble .who{color:#9fdcf5}
+.term{position:absolute;right:8px;bottom:8px;width:300px;background:var(--code);color:var(--codeink);border-radius:10px;font:11px/1.45 ui-monospace,Menlo,monospace;padding:8px 10px;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.term .ok{color:#5ee08f}.term .dim{color:#7d8da0}
+/* option 3 */
+.o3{display:grid;grid-template-columns:170px 1fr;gap:12px;height:300px}
+.lanes{border:1px solid var(--line);border-radius:12px;padding:8px;font-size:12px}
+.lane{display:flex;align-items:center;gap:7px;padding:6px;border-radius:8px}.lane.act{background:rgba(41,181,232,.12);font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line)}.lane.act .dot{background:var(--blue);animation:pulse 1s infinite}.lane.done .dot{background:var(--green)}
+.chat{border:1px solid var(--line);border-radius:12px;padding:10px 12px;overflow:hidden;display:flex;flex-direction:column;gap:7px}
+.msg{max-width:82%;font-size:12.5px;border-radius:12px;padding:7px 10px;background:rgba(41,181,232,.09);animation:in .5s both}
+.msg.r{align-self:flex-end;background:rgba(17,86,127,.10)}
+.msg .who{font-size:10px;font-weight:700;color:var(--mute);display:block}
+.card{border:1px solid var(--line);border-radius:10px;padding:7px 9px;font-size:12px;background:var(--bg)}
+.card code{font:11px ui-monospace,Menlo,monospace;color:var(--mute)}
+.bar{height:5px;border-radius:3px;background:var(--line);margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;width:40%;background:var(--blue);animation:grow 2.5s ease-in-out infinite}
+@keyframes grow{0%{width:5%}100%{width:95%}}
+.typing{font-size:12px;color:var(--mute)}.typing i{animation:pulse 1s infinite}
+table.cmp{width:100%;border-collapse:collapse;font-size:14px}table.cmp th,table.cmp td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+table.cmp th{font-size:12px;text-transform:uppercase;color:var(--mute)}
+@media(max-width:900px){.ob,.intro{grid-template-columns:1fr}.stage{border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Goal-Driven console: 3 ways to show the live action</h1>
+  <p>Design options · previews use mock events</p>
+  <button class="t" id="theme">☾ Dark</button>
+</header>
+<main>
+<div class="intro">
+  <div class="box">
+    <h3>The problem</h3>
+    The bots do real work for minutes at a time: Part 2 alone is 8–10 min (options pricing plus approvals). During that time the console shows a spinner and a step label, while the real activity goes unseen. That includes Chief of Staff ↔ Reserving messages, <code>GD_SIM_DRAFT_OPTIONS()</code> calls, Jira updates and GitHub plan runs.
+    All three options surface <b>only real events</b>. Nothing is scripted or replayed, so a slow step looks busy because it is.
+  </div>
+  <div class="box">
+    <h3>One event feed behind every option</h3>
+    <ul>
+      <li><b>Bot turns and messages:</b> the console agent subscribes to the SnowBots AHP websocket (it already connects for cancel and status) and keeps bot-to-bot messages and turn start/end.</li>
+      <li><b>SQL:</b> bots tag their sessions (<code>QUERY_TAG='gd:&lt;bot&gt;'</code>). The agent polls <code>INFORMATION_SCHEMA.QUERY_HISTORY_BY_WAREHOUSE</code> every 3 s.</li>
+      <li><b>Slack, Jira, GitHub, UM app:</b> already read by the agent's fact loop.</li>
+      <li>Events are written to a new <code>GD_CONSOLE_EVENTS</code> table. The console reads them through a <code>/api/events?since=</code> long-poll.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- OPTION 1 -->
+<section class="opt">
+  <div class="oh"><span class="n">Option 1</span><h2>Live activity rail</h2><span class="fit">Smallest change · about 1 day</span></div>
+  <div class="ob">
+    <div class="stage"><span class="mock">mock preview</span>
+      <div class="o1">
+        <div class="flow">existing flow diagram stays as it is</div>
+        <div class="feed">
+          <div class="fh"><span>What the team is doing</span><span class="live">live</span></div>
+          <div class="fl" id="f1"></div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">
+      A scrolling feed down the right side. Each event is a short card: who did it, what, and how long ago. Colors mark the type: bot message, SQL, human decision, system done. Clicking a card expands the full SQL text or message.
+      <h4>Strengths</h4><ul><li>Fits the current layout; no change to the flow diagram</li><li>Shows the actual SQL and row counts, which builds trust</li><li>Easy to scan back after a pause</li></ul>
+      <h4>Watch-outs</h4><ul><li>The audience's eyes move between the diagram and the rail</li><li>Needs throttling and grouping, or SQL bursts flood it</li></ul>
+    </div>
+  </div>
+</section>
+
+<!-- OPTION 2 -->
+<section class="opt">
+  <div class="oh"><span class="n">Option 2</span><h2>Animated flow: the diagram comes alive</h2><span class="fit">Most visual · about 2–3 days</span></div>
+  <div class="ob">
+    <div class="stage"><span class="mock">mock preview</span>
+      <div class="o2" id="o2">
+        <svg viewBox="0 0 640 300">
+          <path class="edge" id="e1" d="M120 70 C 220 70, 220 150, 300 150"/>
+          <path class="edge" id="e2" d="M380 150 C 450 150, 450 70, 520 70"/>
+          <path class="edge" id="e3" d="M380 150 C 450 150, 450 230, 520 230"/>
+          <path class="edge" id="e4" d="M120 230 C 220 230, 220 150, 300 150"/>
+          <g class="node" id="nCos"><rect x="300" y="128" width="80" height="44"/><text x="312" y="155">Chief of Staff</text></g>
+          <g class="node" id="nRes"><rect x="40" y="48" width="80" height="44"/><text x="56" y="75">Reserving</text></g>
+          <g class="node" id="nTr"><rect x="40" y="208" width="80" height="44"/><text x="62" y="235">Trend</text></g>
+          <g class="node" id="nSf"><rect x="520" y="48" width="90" height="44"/><text x="535" y="75">Snowflake</text></g>
+          <g class="node" id="nSl"><rect x="520" y="208" width="90" height="44"/><text x="548" y="235">Slack</text></g>
+          <circle class="pkt" r="5" id="pk"><animateMotion id="am" dur="1.4s" repeatCount="indefinite"><mpath href="#e1"/></animateMotion></circle>
+        </svg>
+        <div class="bubble" id="bub" style="left:150px;top:90px"><div class="who">Reserving → Chief of Staff</div>Options priced: OPT-1 lands 86.5%, OPT-4 below the 85% floor.</div>
+        <div class="term" id="term"><span class="dim">gd:reserving · GOAL_DRIVEN_DEMO_WH</span><br>CALL GD_SIM_DRAFT_OPTIONS();<br><span class="ok">✓ 4 rows · 1.8 s</span></div>
+      </div>
+    </div>
+    <div class="notes">
+      The existing step diagram becomes the display. When a real message or query happens, its edge lights up and a pulse travels along it. The speaking bot glows, a speech bubble shows its message, and a small terminal in the corner prints the SQL being run in Snowflake with its row count and time.
+      <h4>Strengths</h4><ul><li>The audience keeps watching one place</li><li>Best "wow" moment for an exec audience</li><li>Makes parallel work visible: Trend, Reserving and FinOps glowing at once</li></ul>
+      <h4>Watch-outs</h4><ul><li>Bubbles must be short: one line taken from each message</li><li>Needs a queue so overlapping events animate one after another</li></ul>
+    </div>
+  </div>
+</section>
+
+<!-- OPTION 3 -->
+<section class="opt">
+  <div class="oh"><span class="n">Option 3</span><h2>Bot war-room: conversation theater</h2><span class="fit">Deepest view · about 3 days</span></div>
+  <div class="ob">
+    <div class="stage"><span class="mock">mock preview</span>
+      <div class="o3">
+        <div class="lanes">
+          <div class="lane done"><span class="dot"></span>Data Quality</div>
+          <div class="lane act"><span class="dot"></span>Chief of Staff</div>
+          <div class="lane act"><span class="dot"></span>Reserving</div>
+          <div class="lane act"><span class="dot"></span>Trend Analyst</div>
+          <div class="lane"><span class="dot"></span>FinOps</div>
+          <div class="lane"><span class="dot"></span>Fix-it</div>
+          <div style="margin-top:10px;font-size:11px;color:var(--mute)">⏱ step 3:12 · 3 bots working</div>
+        </div>
+        <div class="chat" id="chat">
+          <div class="msg"><span class="who">Chief of Staff → Reserving, Trend, FinOps</span>MLR is 88.66%, data is clean. Price options to get back into the 86–87% band.</div>
+          <div class="msg r"><span class="who">Reserving</span>Running the option model on the February close.
+            <div class="card"><code>CALL GD_SIM_DRAFT_OPTIONS()</code><div class="bar"><i></i></div></div></div>
+          <div class="msg r"><span class="who">Trend Analyst</span>Driver: Lakeside outpatient infusion, +$83 PMPM since December.</div>
+          <div class="typing">Chief of Staff is writing the decision <i>●●●</i></div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">
+      A full-screen panel that the presenter opens on the slow steps. It shows who is talking to whom, as a group chat. Live lanes on the left show which bots are busy, with a timer. SQL appears inside the messages as running and then completed cards.
+      <h4>Strengths</h4><ul><li>Tells the multi-agent story best: delegation and parallel work</li><li>Shows waste plainly, such as a duplicate check, so it doubles as our performance tool</li><li>Typing indicators come from real turn status</li></ul>
+      <h4>Watch-outs</h4><ul><li>The most text on screen, so it needs short summaries, not raw messages</li><li>A separate view: the presenter must switch to it</li></ul>
+    </div>
+  </div>
+</section>
+
+<div class="box">
+  <h3>Comparison and recommendation</h3>
+  <table class="cmp">
+    <tr><th></th><th>1 · Activity rail</th><th>2 · Animated flow</th><th>3 · War-room</th></tr>
+    <tr><td>Keeps the audience engaged</td><td>Good</td><td><b>Best</b></td><td>Very good</td></tr>
+    <tr><td>Shows the real SQL</td><td>Full text</td><td>One line in a terminal</td><td>Cards in messages</td></tr>
+    <tr><td>Shows bot-to-bot talk</td><td>One line per message</td><td>Bubbles on edges</td><td><b>Full conversation</b></td></tr>
+    <tr><td>Change to the current UI</td><td>Small</td><td>Medium</td><td>New view</td></tr>
+    <tr><td>Build effort</td><td>~1 day</td><td>~2–3 days</td><td>~3 days</td></tr>
+  </table>
+  <p style="margin:12px 0 0"><span class="tag">Recommended</span><b>2, with 1's feed as a collapsible drawer.</b> The animated diagram keeps everyone looking at one screen. The drawer gives the full SQL and messages to anyone who wants proof. All three share the same event feed, so option 3 can be added later as a "war-room" button without new plumbing.</p>
+</div>
+</main>
+<script>
+const b=document.getElementById('theme');b.onclick=()=>{const d=document.documentElement;const dk=d.dataset.theme!=='dark';d.dataset.theme=dk?'dark':'light';b.textContent=dk?'☀ Light':'☾ Dark'};
+// mock events for the previews only
+const ev=[["hum","Chief Actuary","approved the goal in Slack"],["msg","Chief of Staff → Data Quality","Check the February close for duplicates"],
+["sql","Data Quality","dup check · 0 rows · 0.9 s","SELECT claim_id,line_no,COUNT(*) FROM CLAIMS GROUP BY 1,2 HAVING COUNT(*)>1"],
+["ok","Data Quality → Chief of Staff","Data is clean: real cost"],["msg","Chief of Staff → Reserving, Trend, FinOps","Price options to bring MLR back into 86–87%"],
+["sql","Reserving","options · 4 rows · 1.8 s","CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_DRAFT_OPTIONS()"],
+["sql","Trend Analyst","driver query · 12 rows · 2.4 s","SELECT provider_system,subcategory,SUM(paid_amt) FROM CLAIMS WHERE paid_month='2027-02' GROUP BY 1,2"],
+["msg","Reserving → Chief of Staff","OPT-1 lands 86.5%; OPT-4 below floor"],["hum","Chief of Staff","posted the options decision in #demo-gd-chief-actuary"]];
+const f1=document.getElementById('f1');let i=0;
+setInterval(()=>{const e=ev[i++%ev.length];const d=document.createElement('div');d.className='ev '+e[0];
+d.innerHTML=`<span class="k">just now</span><b>${e[1]}</b><br>${e[2]}${e[3]?`<code>${e[3]}</code>`:''}`;f1.prepend(d);while(f1.children.length>7)f1.lastChild.remove()},1600);
+// option 2 cycle
+const steps=[["e1","nRes","Reserving → Chief of Staff","Options priced: OPT-1 lands 86.5%, OPT-4 below the 85% floor.",150,90,"gd:reserving","CALL GD_SIM_DRAFT_OPTIONS();","✓ 4 rows · 1.8 s"],
+["e4","nTr","Trend → Chief of Staff","Driver: Lakeside infusion +$83 PMPM.",150,170,"gd:trend","SELECT provider_system, SUM(paid_amt) …","✓ 12 rows · 2.4 s"],
+["e2","nSf","Chief of Staff → Snowflake","Reading the scorecard before deciding.",400,40,"gd:cos","SELECT fingerprint FROM GD_V_GOAL_FINGERPRINT;","✓ 1 row · 0.3 s"],
+["e3","nSl","Chief of Staff → Slack","[Decision] posted to #demo-gd-chief-actuary",380,200,"gd:cos","demo_ops.py decision options …","✓ posted"]];
+let s=0;setInterval(()=>{const st=steps[s++%steps.length];document.querySelectorAll('.edge,.node').forEach(x=>x.classList.remove('on'));
+document.getElementById(st[0]).classList.add('on');document.getElementById(st[1]).classList.add('on');document.getElementById('nCos').classList.add('on');
+document.querySelector('#am mpath').setAttribute('href','#'+st[0]);
+const bb=document.getElementById('bub');bb.style.left=st[4]+'px';bb.style.top=st[5]+'px';bb.innerHTML=`<div class="who">${st[2]}</div>${st[3]}`;bb.style.animation='none';bb.offsetHeight;bb.style.animation='';
+document.getElementById('term').innerHTML=`<span class="dim">${st[6]} · GOAL_DRIVEN_DEMO_WH</span><br>${st[7]}<br><span class="ok">${st[8]}</span>`},2600);
+</script>
+</body>
+</html>

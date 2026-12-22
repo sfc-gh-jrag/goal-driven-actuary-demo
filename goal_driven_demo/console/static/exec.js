@@ -154,14 +154,14 @@
       if (Math.abs(dy) < 4) { const lift = Math.min(70, 26 + Math.abs(x2 - x1) * .12); return `M${x1},${y1} C${x1},${y1 - lift} ${x2},${y2 - lift} ${x2},${y2}`; }
       return `M${x1},${y1} C${x1},${y1 + dy * .55} ${x2},${y2 - dy * .55} ${x2},${y2}`;
     };
-    const used = new Set(), on = new Set(); let svg = "";
+    const used = new Set(), on = new Set(); let svg = "", self = false;
     items.forEach((it, i) => {
       const cur = i === firstOpen && it.active;
       if (!(it.done || cur)) return;
       const list = h => !h || !h.length ? [] : Array.isArray(h[0]) ? h : [h];   // [] = no real hand-off yet, not one empty hop
       // a person's step: while waiting, the request; once done, the request and the answer
       const hops = it.human && it.ask ? (it.done ? [...list(it.ask), ...list(it.h)] : list(it.ask)) : list(it.h);
-      if (!hops.length) { used.add(it.actor || "cos"); if (cur) on.add(it.actor || "cos"); return; }
+      if (!hops.length) { used.add(it.actor || "cos"); if (cur) { on.add(it.actor || "cos"); if (!it.actor || it.actor === "cos") self = true; } return; }
       hops.filter(x => x && x[1] && x[2]).forEach(([k, a, b, ex], hj) => [b, ...(ex || [])].forEach((t, j) => {
         // unique per card: every screen has its own lanes, and a repeated id makes a dot follow another screen's (hidden) path
         const id = `ln${lanesUid(card)}-${i}-${hj}-${j}`;
@@ -172,8 +172,12 @@
     });
     st.querySelector(".ledges").innerHTML = svg;
     st.querySelectorAll(".ln").forEach(n => { n.classList.toggle("used", used.has(n.dataset.id)); n.classList.toggle("on", on.has(n.dataset.id)); });
+    st.querySelector('.ln[data-id="cos"]').classList.toggle("self", self);   // working on its own: no bot, person or system involved
     const it = items[firstOpen], all = firstOpen < 0;
-    const link = it && it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "";
+    const touchesSf = it && it.active && JSON.stringify([it.h, it.actor]).includes('"snow"');
+    const q = touchesSf ? sfQueries()[0] : null;
+    const link = (it && it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "")
+      + (q ? `<a class="sfq" href="${q.url}" target="_blank" rel="noopener" title="${esc(q.sql)}">Query in Snowflake · ${sfLabel(q)} ↗</a>` : "");
     card.querySelector(".lcap").innerHTML = all ? `<b>All steps done.</b>` : !it.active ? `<span class="lmut">Next:</span> <b>${it.w}</b> · ${it.t}`
       : `<span class="lpill ${it.human ? "h" : it.k}">${it.human ? "Waiting on " + it.w : it.w}</span><b>${it.t}</b><span class="lmut">${it.d || ""}</span>${link}`;
   }
@@ -227,6 +231,22 @@
     if (href) { a.href = href; a.classList.remove("nyet"); a.removeAttribute("aria-disabled"); a.title = ""; }
     else { a.removeAttribute("href"); a.classList.add("nyet"); a.setAttribute("aria-disabled", "true"); a.title = "Not yet: appears once it really happens"; }
   };
+  // The bots' Snowflake queries this run, newest first (console agent: query history, our own polling left out).
+  const sfQueries = () => { try { return JSON.parse(F("sf_queries").value || "[]"); } catch (e) { return []; } };
+  const SF_WHAT = [[/GD_QUARANTINE/, "Quarantined claims"], [/GD_OPTIONS|GD_SIM_DRAFT_OPTIONS/, "Priced options"], [/APPLY_OPTION/, "Applies the option"],
+    [/REMEDIATE/, "Removes the duplicate file"], [/SCORECARD|MLR/, "MLR scorecard"], [/PMPM/, "Cost per member"], [/IBNR/, "Claims not yet reported"],
+    [/FEED_ARRIVALS|INBOX/, "Claims feed"], [/SLA/, "Data SLA check"], [/OPS_PIPELINE|OPS_MIRROR|RECOMMENDED_ACTIONS/, "UM policy status"], [/GD_CLAIMS/, "Claims"]];
+  const sfLabel = q => { const u = (q.sql || "").toUpperCase(), w = (SF_WHAT.find(([re]) => re.test(u)) || [0, q.type === "CALL" ? "Procedure" : "Query"])[1];
+    return w + (q.status && q.status !== "SUCCESS" ? " · " + q.status.toLowerCase() : q.type === "SELECT" ? ` · ${q.rows} row${q.rows === 1 ? "" : "s"}` : ""); };
+  function sfLinks(scr, mlr) {
+    const box = $(scr + " .chips"); if (!box) return;
+    box.querySelectorAll("a.sfx").forEach(a => a.remove());
+    const fixed = box.querySelector("a .i-sf") && box.querySelector("a .i-sf").closest("a:not(.sfx)"); if (fixed) fixed.style.display = "none";   // the old "Snowflake ·" home link (kept in place: chip() counts by position)
+    const qs = sfQueries(), add = (href, txt, tip) => box.insertAdjacentHTML("beforeend",
+      `<a class="sfx" href="${href}" target="_blank" rel="noopener" title="${esc(tip)}"><i class="i-sf"><img src="/static/snowflake.png" alt=""></i>${txt}</a>`);
+    if (url("sf_mlr")) add(url("sf_mlr"), `MLR${mlr != null ? " " + (+mlr).toFixed(1) + "%" : ""} · the query in Snowflake`, "Opens the MLR query the bots ran, with its result");
+    if (qs[0]) add(qs[0].url, `Latest query · ${sfLabel(qs[0])}`, qs[0].sql);
+  }
   const hotChip = (scr, i) => $$(scr + " .chips a").forEach((a, k) => a.classList.toggle("hot", k === i));
 
   function render() {
@@ -344,6 +364,7 @@
     ]);
     if (febDone) mlrSet("spike", mlr);
     chip("#s-spike", 0, url("slack_options_decision")); chip("#s-spike", 1, url("plan_ops_url")); chip("#s-spike", 3, url("monitoring"));
+    ["#s-goal", "#s-dup", "#s-spike"].forEach(scr => sfLinks(scr, mlr));
     hotChip("#s-spike", !optDec ? -1 : !act ? 0 : !accepted ? 1 : !monitored ? -1 : 3);
     $("#b-spike").disabled = !S.gates.feb_close || running("feb_close") || !p1Done;
     $("#b-spike").hidden = febDone && !running("feb_close");

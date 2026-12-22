@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goal-Driven console · click-through mock-up</title>
+<style>
+:root{--bg:#f4f6fa;--panel:#fff;--ink:#1b2430;--mute:#5b6778;--line:#dfe5ee;--blue:#29b5e8;--navy:#11567f;--green:#1f9d55;--amber:#c98404;--red:#d64545;--glow:rgba(41,181,232,.35);--code:#0f1720;--codeink:#d6e2ef}
+[data-theme=dark]{--bg:#0b1220;--panel:#111a2b;--ink:#e6edf3;--mute:#93a1b3;--line:#24314a;--code:#070b12}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,Segoe UI,Inter,sans-serif;background:var(--bg);color:var(--ink)}
+.top{display:flex;align-items:center;gap:14px;padding:12px 22px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.top h1{font-size:16px;margin:0}.top .sub{font-size:12px;color:var(--mute)}
+.sp{flex:1}.pill{border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:12px;color:var(--mute)}.pill.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+button,select{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:5px 11px;cursor:pointer}
+.namebar{display:flex;gap:10px;align-items:center;padding:10px 22px;background:#e8f6fc;border-bottom:1px solid var(--line);font-size:13px}
+[data-theme=dark] .namebar{background:#0f2a3c}
+.namebar b{color:var(--navy)}[data-theme=dark] .namebar b{color:#9fdcf5}
+.wrap{max-width:1360px;margin:0 auto;padding:18px 22px 50px}
+.happen{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:13px;margin-bottom:14px}
+.happen .k{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--mute)}
+h2{margin:4px 0 2px;font-size:24px}.step{font-size:12px;font-weight:700;color:var(--blue);letter-spacing:.06em}
+.lead{color:var(--mute);max-width:720px;margin:4px 0 14px}
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;position:relative}
+.diagram{height:390px;position:relative}
+.diagram svg{position:absolute;inset:0;width:100%;height:100%}
+.n{position:absolute;background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600;min-width:118px;cursor:pointer;transition:.2s}
+.n small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+.n:hover{border-color:var(--blue);box-shadow:0 0 0 4px var(--glow)}
+.n.hot{border-color:var(--blue);box-shadow:0 0 0 3px var(--glow)}
+.n .q{position:absolute;right:-8px;top:-9px;background:var(--blue);color:#fff;border-radius:999px;font-size:10px;padding:1px 7px}
+.lbl{position:absolute;left:12px;font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--mute)}
+.edge{fill:none;stroke:var(--line);stroke-width:2}.edge.live{stroke:var(--green);stroke-dasharray:5 5;animation:dash 1s linear infinite;cursor:pointer}
+@keyframes dash{to{stroke-dashoffset:-20}}
+.call{position:absolute;width:22px;height:22px;border-radius:50%;background:var(--amber);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25);z-index:3}
+.btnroom{position:absolute;right:14px;top:12px;background:var(--navy);color:#fff;border:0;border-radius:9px;padding:7px 13px;font-weight:600}
+.mlr .big{font-size:40px;font-weight:800;color:var(--red)}.mlr small{color:var(--mute)}
+.feed .row{border-bottom:1px solid var(--line);padding:8px 4px;cursor:pointer;border-radius:6px}
+.feed .row:hover{background:rgba(41,181,232,.08)}
+.feed .who{font-size:12px;font-weight:700;color:var(--amber)}.feed .who.bot{color:var(--blue)}
+.feed .t{float:right;font:11px ui-monospace,Menlo,monospace;color:var(--mute)}
+.real a{display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin:6px 0;color:var(--ink);text-decoration:none;font-size:13px}
+.real a:hover{border-color:var(--blue)}
+.real a.new{border-color:var(--blue);background:rgba(41,181,232,.07)}
+.legend{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.legend ol{margin:6px 0 0 20px;padding:0}.legend li{margin:4px 0}
+/* room overlay */
+#room{position:fixed;inset:0;background:var(--bg);z-index:40;display:none;flex-direction:column}
+#room.open{display:flex}
+.rtop{display:flex;align-items:center;gap:12px;padding:12px 22px;background:var(--panel);border-bottom:1px solid var(--line)}
+.rtop h3{margin:0;font-size:16px}
+.rbody{flex:1;display:grid;grid-template-columns:220px 1fr 340px;gap:14px;padding:16px 22px;overflow:hidden}
+.lanes{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+.lane{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer;font-size:13px}
+.lane.act{background:rgba(41,181,232,.12);font-weight:600}.lane.sel{outline:2px solid var(--blue)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line)}.lane.act .dot{background:var(--blue);animation:pulse 1s infinite}.lane.done .dot{background:var(--green)}
+@keyframes pulse{50%{opacity:.3}}
+.timer{font-size:12px;color:var(--mute);margin:10px 8px}
+.chat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.m{max-width:80%;border-radius:12px;padding:9px 12px;background:rgba(41,181,232,.09)}.m.r{align-self:flex-end;background:rgba(17,86,127,.10)}
+.m.hum{background:rgba(201,132,4,.12)}.m.flash{box-shadow:0 0 0 3px var(--glow)}
+.m .who{font-size:11px;font-weight:700;color:var(--mute);display:block;margin-bottom:2px}.m .ts{float:right;font:10px ui-monospace,Menlo,monospace;color:var(--mute)}
+.sql{margin-top:7px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 10px;font-size:12px}
+.sql code{display:block;font:11.5px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap}
+.sql .meta{display:flex;gap:10px;align-items:center;margin-top:6px;font-size:11px;color:var(--mute)}
+.ok{color:var(--green);font-weight:600}.run{color:var(--blue);font-weight:600}
+.sql a{margin-left:auto;color:var(--navy);font-weight:600;text-decoration:none}[data-theme=dark] .sql a{color:#9fdcf5}
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;width:40%;background:var(--blue);animation:grow 2.2s ease-in-out infinite}
+@keyframes grow{0%{width:4%}100%{width:96%}}
+.typing{color:var(--mute);font-size:12px}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;overflow:auto}
+.side h4{margin:4px 0 8px;font-size:12px;letter-spacing:.06em;color:var(--mute)}
+.qrow{border:1px solid var(--line);border-radius:9px;padding:7px 9px;margin-bottom:7px;font-size:12px}
+.qrow code{font:11px ui-monospace,Menlo,monospace;color:var(--mute);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qrow .meta{display:flex;justify-content:space-between;margin-top:3px}
+.qrow a{color:var(--navy);text-decoration:none;font-weight:600}[data-theme=dark] .qrow a{color:#9fdcf5}
+.note{font-size:11px;color:var(--mute);margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--code);color:var(--codeink);border-radius:10px;padding:10px 14px;font-size:12px;z-index:60;display:none;max-width:640px}
+</style>
+</head>
+<body>
+<div class="top">
+  <div><h1>The Goal-Driven Enterprise</h1><div class="sub">Healthcare payer · illustrative story, synthetic data · <b>mock-up of the click-throughs</b></div></div>
+  <div class="sp"></div>
+  <span class="pill">3 · Goal live</span><span class="pill">4 · Data problem</span><span class="pill on">5 · Cost problem</span><span class="pill">6 · The loop</span>
+  <button id="theme">☾ Dark</button>
+</div>
+<div class="namebar">Name for the new page:
+  <select id="name">
+    <option>Behind the Scenes</option><option>Team Room</option><option>Live Room</option><option>Under the Hood</option><option>Bot Huddle</option>
+  </select>
+  <span>Changing it renames the button, the page title and the links in this mock-up. <b>Recommended: Behind the Scenes</b> (it tells the audience exactly what they will see).</span>
+</div>
+
+<div class="wrap">
+  <div class="happen"><span class="k">WHAT'S HAPPENING</span>● <b>Chief Actuary approved at 06:25 AM</b> The Chief of Staff Bot is handing it to the UM team…</div>
+  <div class="step">STEP 4 · SURPRISE #2</div>
+  <h2>A real cost spike from one provider.</h2>
+  <p class="lead">This time the data is clean. Outpatient infusion claims at one hospital system are up 27%. The Specialist Bots price the options, and the fix happens upstream, with the UM team.</p>
+
+  <div class="grid">
+    <div class="card diagram" id="dia">
+      <button class="btnroom" data-open="all"><span class="rname">Behind the Scenes</span> ↗</button>
+      <span class="call" style="right:8px;top:0">1</span>
+      <span class="lbl" style="top:14px">PEOPLE</span><span class="lbl" style="top:110px">CHIEF OF STAFF</span><span class="lbl" style="top:200px">SPECIALIST BOTS</span><span class="lbl" style="top:300px">SYSTEMS</span>
+      <svg viewBox="0 0 900 390" preserveAspectRatio="none">
+        <path class="edge" d="M210 70 C 300 100, 380 110, 430 135"/>
+        <path class="edge" d="M430 165 C 300 190, 180 210, 140 235"/>
+        <path class="edge" d="M440 165 C 400 200, 330 215, 310 235"/>
+        <path class="edge" d="M455 165 C 460 200, 470 215, 480 235"/>
+        <path class="edge live" id="liveEdge" d="M470 165 C 560 220, 700 280, 760 320"/>
+        <path class="edge" d="M300 265 C 300 300, 300 310, 300 320"/>
+      </svg>
+      <div class="n" style="left:110px;top:40px">Chief Actuary<small>Owns the goal</small></div>
+      <div class="n" style="left:520px;top:40px;opacity:.55">UM Director<small>Owns UM policy</small></div>
+      <div class="n hot" style="left:380px;top:128px" data-open="cos">Chief of Staff Bot<small>Coordinator</small></div>
+      <div class="n" style="left:60px;top:228px" data-open="dq">Data Quality Bot<small>Data trust</small></div>
+      <div class="n" style="left:240px;top:228px" data-open="trend">Trend Analyst Bot<small>Cost drivers</small></div>
+      <div class="n" style="left:420px;top:228px" data-open="res">Reserving Bot<small>Prices options</small></div>
+      <span class="call" style="left:530px;top:220px">2</span>
+      <div class="n" style="left:600px;top:228px" data-open="fin">FinOps Bot<small>Compute cost</small></div>
+      <div class="n" style="left:230px;top:318px" data-open="sql">Snowflake<small>Claims data · MLR</small><span class="q">9 queries</span></div>
+      <span class="call" style="left:360px;top:306px">3</span>
+      <div class="n hot" style="left:700px;top:318px">UM application<small>Policies</small></div>
+      <span class="call" style="left:610px;top:260px">4</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="card mlr"><small>MA medical loss ratio · rolling 3 months</small><div class="big">88.7%</div><small>Band 86–87% · floor 85%</small></div>
+      <div class="card feed"><b style="font-size:13px">Live from the team</b> <span class="call" style="position:static;display:inline-flex;margin-left:6px">5</span>
+        <div class="row" data-open="ca"><span class="t">06:25</span><span class="who">Chief Actuary</span><br>approve OPT-1</div>
+        <div class="row" data-open="cos"><span class="t">06:24</span><span class="who bot">Chief of Staff Bot</span><br>MLR is 88.66%, data clean. Recommend OPT-1 infusion site-of-care, lands 86.5%.</div>
+        <div class="row" data-open="res"><span class="t">06:22</span><span class="who bot">Reserving Bot</span><br>Options priced; OPT-4 below the 85% floor.</div>
+      </div>
+      <div class="card real"><b style="font-size:13px">See it for real</b> <span class="call" style="position:static;display:inline-flex;margin-left:6px">6</span>
+        <a href="#">S Chief Actuary's decision · Slack <span>↗</span></a>
+        <a href="#">U UM Director's decision · UM application <span>↗</span></a>
+        <a href="#" class="new" data-snow="options">❄ Snowflake · the options query (CALL GD_SIM_DRAFT_OPTIONS) <span>↗</span></a>
+        <a href="#" class="new" data-open="sql">▤ All 9 queries this step · <span class="rname">Behind the Scenes</span> <span>↗</span></a>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <b>The click-throughs on this page (numbers on the mock-up)</b>
+    <ol>
+      <li><b><span class="rname">Behind the Scenes</span> ↗ button</b> on every step page. It opens the new page filtered to this step.</li>
+      <li><b>Click any bot</b> on the diagram to open the new page with that bot's thread highlighted.</li>
+      <li><b>Snowflake node shows "9 queries"</b> (the real count for this step). Click it to open the query list.</li>
+      <li><b>Click the dashed "happening now" line</b> to see the messages and calls behind that hand-off.</li>
+      <li><b>Click a row in "Live from the team"</b> to jump to that moment in the conversation.</li>
+      <li><b>"See it for real" gains two links:</b> the options query itself in Snowsight, and this step's full query list.</li>
+    </ol>
+    Every SQL card on the new page opens that exact query in Snowsight (query details and profile). All events in a built version come from real bot turns and Snowflake query history; the numbers here are copied from yesterday's run for illustration.
+  </div>
+</div>
+
+<!-- The new page -->
+<div id="room">
+  <div class="rtop"><button id="back">← Back to Cost problem</button><h3><span class="rname">Behind the Scenes</span> · Step 4: the February close</h3><div class="sp"></div><span class="sub">⏱ step 8:40 · 3 bots working · 9 queries</span></div>
+  <div class="rbody">
+    <div class="lanes">
+      <div class="lane done" data-f="dq"><span class="dot"></span>Data Quality</div>
+      <div class="lane act" data-f="cos"><span class="dot"></span>Chief of Staff</div>
+      <div class="lane act" data-f="res"><span class="dot"></span>Reserving</div>
+      <div class="lane act" data-f="trend"><span class="dot"></span>Trend Analyst</div>
+      <div class="lane done" data-f="fin"><span class="dot"></span>FinOps</div>
+      <div class="lane" data-f="ca"><span class="dot"></span>Chief Actuary</div>
+      <div class="timer">Click a lane to highlight that bot's messages.</div>
+    </div>
+    <div class="chat" id="chat">
+      <div class="m" data-b="cos"><span class="ts">06:15:26</span><span class="who">Chief of Staff → Data Quality</span>MLR moved to 88.66% after the close. Check the data before anyone prices anything.</div>
+      <div class="m r" data-b="dq"><span class="ts">06:16:40</span><span class="who">Data Quality</span>Checked for duplicate claim lines.
+        <div class="sql"><code>SELECT claim_id, line_no, COUNT(*) FROM INTAKE.CLAIMS
+GROUP BY 1,2 HAVING COUNT(*) &gt; 1</code><div class="meta"><span class="ok">✓ 0 rows</span><span>0.9 s</span><span>GOAL_DRIVEN_DEMO_WH</span><a href="#" data-snow="dup">Open in Snowsight ↗</a></div></div>
+        Data is clean: this is real cost.</div>
+      <div class="m" data-b="cos"><span class="ts">06:17:05</span><span class="who">Chief of Staff → Reserving, Trend, FinOps</span>Price options to get back into the 86–87% band; find the driver; price a targeted rerun.</div>
+      <div class="m r" data-b="trend"><span class="ts">06:19:10</span><span class="who">Trend Analyst</span>
+        <div class="sql"><code>SELECT provider_system, subcategory, SUM(paid_amt) / member_months AS pmpm
+FROM CORE.CLAIMS_MONTHLY WHERE category = 'OUTPATIENT' GROUP BY 1,2 ORDER BY 3 DESC</code><div class="meta"><span class="ok">✓ 12 rows</span><span>2.4 s</span><a href="#" data-snow="trend">Open in Snowsight ↗</a></div></div>
+        Driver: Lakeside outpatient infusion, +$83 PMPM since December.</div>
+      <div class="m r" data-b="res"><span class="ts">06:21:48</span><span class="who">Reserving</span>Running the option model on the February close.
+        <div class="sql"><code>CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_DRAFT_OPTIONS()</code><div class="meta"><span class="ok">✓ 4 options</span><span>1.8 s</span><a href="#" data-snow="options">Open in Snowsight ↗</a></div></div>
+        OPT-1 lands 86.5% (−2.37 pts, ~$118.5M/yr). OPT-4 is below the 85% floor and blocked.</div>
+      <div class="m r" data-b="fin"><span class="ts">06:22:30</span><span class="who">FinOps</span>Targeted rerun costs ~$0.05 of compute.</div>
+      <div class="m" data-b="cos"><span class="ts">06:24:02</span><span class="who">Chief of Staff → #demo-gd-chief-actuary</span>[Decision] Recommend OPT-1 infusion site-of-care steering. Reply approve or hold.</div>
+      <div class="m r hum" data-b="ca"><span class="ts">06:25:11</span><span class="who">Chief Actuary · Slack</span>approve OPT-1</div>
+      <div class="m" data-b="cos"><span class="ts">06:25:30</span><span class="who">Chief of Staff → UM application</span>Filing OPT-1 in Plan Operations for the UM Director.
+        <div class="sql"><code>SELECT * FROM UM_OPS.RECOMMENDED_ACTIONS WHERE option_id = 'OPT-1'</code><div class="meta"><span class="run">● running</span><span>0.4 s</span><a href="#" data-snow="um">Open in Snowsight ↗</a></div><div class="bar"><i></i></div></div></div>
+      <div class="typing">Chief of Staff is writing to the UM Director ●●●</div>
+    </div>
+    <div class="side">
+      <h4>QUERIES IN SNOWFLAKE · THIS STEP</h4>
+      <div class="qrow"><code>CALL GD_SIM_DRAFT_OPTIONS()</code><div class="meta"><span>Reserving · ✓ 1.8 s</span><a href="#" data-snow="options">Snowsight ↗</a></div></div>
+      <div class="qrow"><code>SELECT provider_system, subcategory, SUM(paid_amt)…</code><div class="meta"><span>Trend · ✓ 2.4 s</span><a href="#" data-snow="trend">Snowsight ↗</a></div></div>
+      <div class="qrow"><code>SELECT claim_id, line_no, COUNT(*)…</code><div class="meta"><span>Data Quality · ✓ 0.9 s</span><a href="#" data-snow="dup">Snowsight ↗</a></div></div>
+      <div class="qrow"><code>SELECT fingerprint FROM GD_V_GOAL_FINGERPRINT</code><div class="meta"><span>Chief of Staff · ✓ 0.3 s</span><a href="#" data-snow="fp">Snowsight ↗</a></div></div>
+      <div class="qrow"><code>SELECT * FROM UM_OPS.RECOMMENDED_ACTIONS…</code><div class="meta"><span>Chief of Staff · ● running</span><a href="#" data-snow="um">Snowsight ↗</a></div></div>
+      <div class="note">Each row is one real query from Snowflake query history, matched to the bot by its query tag. "Snowsight ↗" opens that query's details and profile on the demo account. In this mock-up the links show where they would go instead of opening.</div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const d=document.documentElement,tb=document.getElementById('theme');
+tb.onclick=()=>{const dk=d.dataset.theme!=='dark';d.dataset.theme=dk?'dark':'light';tb.textContent=dk?'☀ Light':'☾ Dark'};
+const nm=document.getElementById('name');nm.onchange=()=>document.querySelectorAll('.rname').forEach(e=>e.textContent=nm.value);
+const room=document.getElementById('room');
+function openRoom(f){room.classList.add('open');document.querySelectorAll('.lane').forEach(l=>l.classList.toggle('sel',l.dataset.f===f));
+ document.querySelectorAll('.m').forEach(m=>m.classList.toggle('flash',f&&f!=='all'&&f!=='sql'&&m.dataset.b===f));
+ const first=document.querySelector('.m.flash');if(first)first.scrollIntoView({block:'center'});
+ if(f==='sql')document.querySelector('.side').scrollIntoView();}
+document.querySelectorAll('[data-open]').forEach(e=>e.addEventListener('click',ev=>{ev.preventDefault();openRoom(e.dataset.open)}));
+document.getElementById('liveEdge').addEventListener('click',()=>openRoom('cos'));
+document.getElementById('back').onclick=()=>room.classList.remove('open');
+document.querySelectorAll('.lane').forEach(l=>l.onclick=()=>openRoom(l.dataset.f));
+const t=document.getElementById('toast');
+document.addEventListener('click',e=>{const a=e.target.closest('[data-snow]');if(!a)return;e.preventDefault();
+ t.textContent='Would open this query in Snowsight on the demo account: query details and profile for the real query ID from query history (link format confirmed at build time).';
+ t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3200)});
+</script>
+</body>
+</html>

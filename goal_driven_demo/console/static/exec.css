@@ -217,3 +217,21 @@ header > div b{white-space:nowrap}
 /* per-step timer */
 .tm{margin-left:8px;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut,#667085);background:rgba(127,127,127,.12);border-radius:999px;padding:3px 7px;white-space:nowrap}
 .tm.run{color:#b54708;background:rgba(247,144,9,.15)}
+
+/* links that don't apply yet stay out of view; each one appears when it really happens (Jeevan 2026-12-22) */
+.chips a.nyet{display:none}
+.chips a.sfx{animation:sfin .45s ease both}
+@keyframes sfin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.lcap a.sfq{margin-left:10px}
+/* the Chief of Staff Bot working on its own (no bot, person or system in the step): a breathing glow, a ripple
+   from its icon and a "Working…" caption, so the audience can see it is busy even with no line on the diagram */
+.ln.cos.self{animation:cosglow 1.8s ease-in-out infinite}
+@keyframes cosglow{0%,100%{box-shadow:0 0 0 3px rgba(41,181,232,.25),0 0 12px rgba(41,181,232,.35)}50%{box-shadow:0 0 0 9px rgba(41,181,232,.10),0 0 28px rgba(41,181,232,.75)}}
+.ln.cos.self .av{position:relative;overflow:visible}
+.ln.cos.self .av::before{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid #7fd8f6;animation:cosrip 1.8s ease-out infinite;pointer-events:none}
+@keyframes cosrip{0%{transform:scale(1);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+.ln.cos.self small{font-size:0}
+.ln.cos.self small::before{content:"Working on its own";font-size:10.5px;color:#fff}
+.ln.cos.self small::after{content:"";font-size:10.5px;color:#fff;animation:cosdots 1.2s steps(4) infinite}
+@keyframes cosdots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+@media (prefers-reduced-motion:reduce){.ln.cos.self,.ln.cos.self .av::before,.ln.cos.self small::after{animation:none}}

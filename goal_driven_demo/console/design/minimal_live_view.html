@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goal-Driven console · minimal live view (mock-up)</title>
+<style>
+:root{--bg:#f7f8fa;--panel:#fff;--ink:#16202b;--mute:#6b7685;--faint:#c9d1dc;--line:#e6eaf0;--blue:#29b5e8;--navy:#11567f;--amber:#d08a00;--green:#1f9d55;--purple:#6c4ad8}
+[data-theme=dark]{--bg:#0d131c;--panel:#131b26;--ink:#e6edf3;--mute:#8e9aab;--faint:#2c3747;--line:#222c3a}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,Segoe UI,Inter,sans-serif;background:var(--bg);color:var(--ink)}
+.top{display:flex;align-items:center;gap:12px;padding:14px 28px}
+.top h1{font-size:15px;margin:0;font-weight:600}.top .sp{flex:1}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.pri{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.wrap{max-width:1240px;margin:0 auto;padding:4px 28px 40px;display:grid;grid-template-columns:1fr 330px;gap:22px}
+.step{font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--blue)}
+h2{margin:4px 0 18px;font-size:22px;font-weight:650}
+/* diagram: no boxes for rows, no dashed frames, inactive = faint */
+.dia{position:relative;height:430px}
+.dia svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.row{position:absolute;left:0;font-size:10px;letter-spacing:.12em;color:var(--mute);opacity:.7}
+.n{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--faint);transition:color .6s,opacity .6s;white-space:nowrap}
+.n .av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--line);color:var(--mute);transition:.6s}
+.n.on{color:var(--ink)}.n.on .av{background:var(--blue);color:#fff}
+.n.person.on .av{background:var(--amber)}.n.sys.on .av{background:var(--purple)}
+.n small{display:block;font-weight:400;font-size:11px;color:var(--mute);opacity:0;transition:.6s}.n.on small{opacity:1}
+/* Chief of Staff active animation */
+.cos{position:absolute;left:50%;top:205px;transform:translate(-32px,-32px);text-align:left}
+.cos .core{width:64px;height:64px;border-radius:50%;background:var(--panel);border:2px solid var(--faint);display:grid;place-items:center;margin:0;position:relative;transition:.5s;z-index:2}
+.cos .core svg{width:30px;height:30px}
+.cos.active .core{border-color:var(--blue)}
+.cos .ring{position:absolute;left:32px;top:32px;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px solid var(--blue);opacity:0}
+.cos.active .ring{animation:ripple 2.4s ease-out infinite}.cos.active .ring.r2{animation-delay:1.2s}
+@keyframes ripple{0%{transform:scale(1);opacity:.55}100%{transform:scale(2.3);opacity:0}}
+.cos .orbit{position:absolute;left:32px;top:32px;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;opacity:0}
+.cos.active .orbit{opacity:1;animation:spin 1.6s linear infinite}
+.cos .orbit:after{content:"";position:absolute;top:-3px;left:50%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:var(--blue);box-shadow:0 0 8px var(--blue)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cos .nm{position:absolute;left:84px;top:12px;font-weight:650;font-size:13.5px;white-space:nowrap}
+.cos .doing{position:absolute;left:84px;top:32px;font-size:12px;color:var(--mute);white-space:nowrap}
+.cos.active .doing{color:var(--blue)}
+.cos .doing b{display:inline-block;animation:blink 1.2s infinite;font-weight:400}
+@keyframes blink{50%{opacity:.2}}
+/* edges */
+.edge{fill:none;stroke:var(--line);stroke-width:1.5;transition:stroke .5s}
+.edge.done{stroke:var(--faint)}
+.edge.live{stroke:var(--blue);stroke-width:2;stroke-dasharray:4 6;animation:flow .9s linear infinite}
+.edge.live.person{stroke:var(--amber)}.edge.live.sys{stroke:var(--green)}
+@keyframes flow{to{stroke-dashoffset:-20}}
+/* now bar */
+.now{margin-top:6px;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px;min-height:92px}
+.nowline{display:flex;gap:10px;align-items:baseline;font-size:14px}
+.nowline .k{font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--mute);width:42px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;font-size:12.5px;color:var(--ink);text-decoration:none;animation:pop .45s both}
+.chip:hover{border-color:var(--blue)}
+.chip .ic{font-size:11px;font-weight:700;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:#fff}
+.chip.sql{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.chip .st{font-family:-apple-system,Segoe UI,sans-serif;font-size:11px;color:var(--mute)}
+.chip.running .st{color:var(--blue)}.chip.running .st:before{content:"● ";animation:blink 1s infinite}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+/* side */
+.side{display:flex;flex-direction:column;gap:18px}
+.mlr .l{font-size:12px;color:var(--mute)}.mlr .v{font-size:40px;font-weight:700;line-height:1.1;transition:color .6s}
+.mlr .bar{height:6px;border-radius:3px;background:var(--line);position:relative;margin-top:10px}
+.mlr .band{position:absolute;left:43%;width:14%;top:0;bottom:0;background:rgba(31,157,85,.45);border-radius:3px}
+.mlr .dot{position:absolute;top:-4px;width:14px;height:14px;border-radius:50%;background:var(--ink);transform:translateX(-50%);transition:left .8s}
+.sec h3{margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--mute);text-transform:uppercase}
+.real{display:flex;flex-direction:column;gap:8px}
+.real a{display:block;text-decoration:none;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;animation:pop .5s both}
+.real a:hover{border-color:var(--blue)}
+.real a .t{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}
+.real a .d{font-size:12px;color:var(--mute);margin:3px 0 0 26px}
+.real a .ic{font-size:10px;font-weight:700;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:#fff;flex:none}
+.real .empty{font-size:12.5px;color:var(--mute)}
+.feed .it{font-size:12.5px;padding:7px 0;border-bottom:1px solid var(--line);animation:pop .4s both}.feed .who{font-weight:600}.feed .who.p{color:var(--amber)}.feed .who.b{color:var(--blue)}
+.feed .t{float:right;font:11px ui-monospace,Menlo,monospace;color:var(--mute)}
+.notes{grid-column:1/-1;margin-top:10px;border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:var(--mute)}
+.notes b{color:var(--ink)}.notes ul{margin:6px 0 0 18px;padding:0}.notes li{margin:3px 0}
+.mockbar{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>The Goal-Driven Enterprise</h1><span style="color:var(--mute);font-size:12px">mock-up · minimal live view</span>
+  <div class="sp"></div>
+  <div class="mockbar">Demo the run: <button class="pri" id="play">▶ Play</button><button id="stepb">Next step</button><button id="restart">Restart</button></div>
+  <button id="theme">☾ Dark</button>
+</div>
+
+<div class="wrap">
+  <div>
+    <div class="step" id="stepLbl">STEP 3 · SURPRISE #1</div>
+    <h2 id="head">A vendor resends a claims file.</h2>
+    <div class="dia" id="dia">
+      <span class="row" style="top:22px">PEOPLE</span><span class="row" style="top:196px">CHIEF OF STAFF</span>
+      <span class="row" style="top:292px">SPECIALIST BOTS</span><span class="row" style="top:392px">SYSTEMS</span>
+      <svg id="svg" viewBox="0 0 900 430" preserveAspectRatio="none"></svg>
+      <div class="n person" id="ca"   style="left:28%;top:30px"><span class="av">CA</span><span>Chief Actuary<small>Owns the goal</small></span></div>
+      <div class="n person" id="ds"   style="left:47%;top:30px"><span class="av">DS</span><span>Data Steward<small>Owns claims data</small></span></div>
+      <div class="n person" id="co"   style="left:66%;top:30px"><span class="av">Co</span><span>Code owner<small>Reviews code</small></span></div>
+      <div class="n person" id="ud"   style="left:86%;top:30px"><span class="av">UD</span><span>UM Director<small>Owns UM policy</small></span></div>
+      <div class="cos" id="cos"><div class="ring"></div><div class="ring r2"></div><div class="orbit"></div>
+        <div class="core"><svg viewBox="0 0 24 24" fill="none" stroke="#29b5e8" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1"/></svg></div>
+        <div class="nm">Chief of Staff Bot</div><div class="doing" id="doing">Idle</div></div>
+      <div class="n" id="dq"  style="left:24%;top:300px"><span class="av">DQ</span><span>Data Quality<small>Data trust</small></span></div>
+      <div class="n" id="tr"  style="left:40%;top:300px"><span class="av">TA</span><span>Trend Analyst<small>Cost drivers</small></span></div>
+      <div class="n" id="rs"  style="left:56%;top:300px"><span class="av">RS</span><span>Reserving<small>Prices options</small></span></div>
+      <div class="n" id="fo"  style="left:72%;top:300px"><span class="av">FO</span><span>FinOps<small>Compute cost</small></span></div>
+      <div class="n" id="fx"  style="left:88%;top:300px"><span class="av">FX</span><span>Fix-it<small>Code fixes</small></span></div>
+      <div class="n sys" id="sf" style="left:26%;top:400px"><span class="av">❄</span><span>Snowflake<small>Claims data · MLR</small></span></div>
+      <div class="n sys" id="ji" style="left:46%;top:400px"><span class="av">J</span><span>Jira<small>Incidents</small></span></div>
+      <div class="n sys" id="gh" style="left:66%;top:400px"><span class="av">G</span><span>GitHub<small>Code · release</small></span></div>
+      <div class="n sys" id="um" style="left:86%;top:400px"><span class="av">UM</span><span>UM application<small>Policies</small></span></div>
+    </div>
+    <div class="now">
+      <div class="nowline"><span class="k">NOW</span><span id="nowTxt">Waiting for the vendor file…</span></div>
+      <div class="chips" id="nowChips"></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="mlr"><div class="l">MA medical loss ratio · rolling 3 months</div><div class="v" id="mlr">86.8%</div>
+      <div class="bar"><div class="band"></div><div class="dot" id="mdot" style="left:54%"></div></div>
+      <div class="l" style="margin-top:6px">Band 86–87% · floor 85%</div></div>
+    <div class="sec"><h3>See it for real</h3><div class="real" id="real"><div class="empty">Links appear here as each thing really happens.</div></div></div>
+    <div class="sec feed"><h3>Live from the team</h3><div id="feed"></div></div>
+  </div>
+
+  <div class="notes">
+    <b>What changes from today's console</b>
+    <ul>
+      <li><b>Minimal diagram:</b> no frames around rows and no grey boxes. Inactive nodes are faint text; a node lights up only when it takes part.</li>
+      <li><b>Chief of Staff "working" animation:</b> two soft ripples, a small orbiting dot and a live caption ("Reading the scorecard…"). It is driven by the bot's real turn status, so it stops the moment the turn ends.</li>
+      <li><b>NOW bar under the diagram:</b> what is happening this second, plus chips for the links that matter right now, including the <b>SQL query running in Snowflake</b> ("● running" then "✓ 1,842 rows · 0.9 s"), which opens that query in Snowsight.</li>
+      <li><b>See it for real lists only what exists.</b> Nothing greyed out: each link slides in when it really happens. Snowflake links say what the query found and open that query: e.g. "Duplicate claims found · 1,842 rows, $178K", "MLR after cleanup · 86.83%", "Options priced · 4 options, OPT-4 below floor".</li>
+      <li>In the built version every event, query, row count and link comes from the live run; the timings and text in this mock-up are copied from yesterday's run.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const tb=$('#theme');tb.onclick=()=>{const d=document.documentElement,dk=d.dataset.theme!=='dark';d.dataset.theme=dk?'dark':'light';tb.textContent=dk?'☀ Light':'☾ Dark'};
+// node centres in the 900x430 viewBox
+const P={ca:[252,30],ds:[423,30],co:[594,30],ud:[774,30],cos:[450,205],dq:[216,300],tr:[360,300],rs:[504,300],fo:[648,300],fx:[792,300],sf:[234,400],ji:[414,400],gh:[594,400],um:[774,400]};
+const ICON={S:['S','#4a154b'],J:['J','#2155c4'],G:['G','#24292f'],U:['UM','#6c4ad8'],F:['❄','#29b5e8']};
+const SNOW='Opens this query in Snowsight (query details and profile)';
+// each step: who is on, which edges are live, what Chief of Staff is doing, NOW text and chips, links added to "See it for real", feed line, MLR
+const STEPS=[
+ {on:['sf'],edges:[['sf','cos','sys']],cos:'Noticed the scorecard changed',now:'The vendor resent the September file. The scorecard moved.',
+  chips:[{k:'F',sql:'SELECT fingerprint FROM GD_V_GOAL_FINGERPRINT',st:'✓ 1 row · 0.3 s'}],mlr:88.43,
+  feed:['b','Chief of Staff','MLR moved to 88.43%. Checking the data first.']},
+ {on:['dq','sf'],edges:[['cos','dq'],['dq','sf','sys']],cos:'Asking Data Quality to check the data',now:'Data Quality is checking for duplicate claims in Snowflake.',
+  chips:[{k:'F',sql:'SELECT claim_id, line_no, COUNT(*) … HAVING COUNT(*) > 1',st:'running',run:1}]},
+ {on:['dq','sf','ji'],edges:[['dq','ji','sys'],['dq','cos']],cos:'Reading the Data Quality findings',now:'Found a duplicate file. Jira incident opened.',
+  chips:[{k:'F',sql:'SELECT claim_id, line_no, COUNT(*) … HAVING COUNT(*) > 1',st:'✓ 1,842 rows · 0.9 s'},{k:'J',txt:'COCD-38 opened'}],
+  real:[{k:'F',t:'Duplicate claims found',d:'1,842 claim lines · $178K paid twice'},{k:'J',t:'Data incident · Jira',d:'COCD-38 · To Do'}],
+  feed:['b','Data Quality','Found an exact copy of the Lakeside file: 1,842 lines.']},
+ {on:['ds'],edges:[['cos','ds','person']],cos:'Waiting for the Data Steward',now:'Asked the Data Steward to approve quarantining the copy.',
+  chips:[{k:'S',txt:'Decision in #demo-gd-data-steward'}],real:[{k:'S',t:"Data Steward's approval · Slack",d:'Waiting for a reply'}],
+  feed:['b','Chief of Staff','[Decision] Remove the duplicate Lakeside claims file. Reply approve or hold.']},
+ {on:['ds','dq','sf'],edges:[['ds','cos','person'],['cos','dq'],['dq','sf','sys']],cos:'Starting the cleanup',now:'Approved. Data Quality is quarantining the copy.',
+  chips:[{k:'F',sql:"CALL GD_SP_REMEDIATE_BATCH('B-DUP-0917')",st:'running',run:1}],feed:['p','Data Steward','approve']},
+ {on:['sf'],edges:[['sf','cos','sys']],cos:'Confirming MLR is back in band',now:'Cleanup done. MLR is back inside the band.',
+  chips:[{k:'F',sql:"CALL GD_SP_REMEDIATE_BATCH('B-DUP-0917')",st:'✓ 1,842 rows moved · 1.4 s'},{k:'F',sql:'SELECT mlr_rolling_3m FROM GD_V_SCORECARD',st:'✓ 86.83%'}],
+  real:[{k:'F',t:'MLR after cleanup',d:'86.83% · back inside 86–87%'}],mlr:86.83,feed:['b','Chief of Staff','Back in band at 86.83%. Fixing the root cause next.']},
+ {on:['fx','gh','co'],edges:[['cos','fx'],['fx','gh','sys'],['gh','co','person']],cos:'Asked Fix-it to close the root cause',now:'Fix-it opened a pull request. Waiting for the code owner.',
+  chips:[{k:'G',txt:'PR #22 · plan to PROD ✓'}],real:[{k:'G',t:"Code owner's review · GitHub",d:'PR #22 · 1 file · DCM plan passed'}]},
+ {on:[],edges:[],cos:null,now:'Part 1 done: data fixed and protected.',chips:[],real:[{k:'G',t:'Release to production · CI/CD',d:'Deployed · 1 procedure altered'}],
+  feed:['b','Chief of Staff','Part 1 done. The fix is live.']}
+];
+let i=-1,timer=null;
+function anchor(id){const d=$('#dia').getBoundingClientRect(),el=id==='cos'?$('#cos .core'):$('#'+id+' .av'),r=el.getBoundingClientRect();
+  return[(r.left+r.width/2-d.left)/d.width*900,(r.top+r.height/2-d.top)/d.height*430,r.height/2/d.height*430]}
+function edgePath(a,b){let[x1,y1,r1]=anchor(a),[x2,y2,r2]=anchor(b);y1+=(y2>y1?1:-1)*r1;y2+=(y1>y2?1:-1)*r2;const my=(y1+y2)/2;return`M${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`}
+function chip(c){const[l,bg]=ICON[c.k];return c.sql?`<a class="chip sql ${c.run?'running':''}" href="#" title="${SNOW}"><span class="ic" style="background:${bg}">${l}</span>${c.sql}<span class="st">${c.run?'running':c.st}</span></a>`
+ :`<a class="chip" href="#"><span class="ic" style="background:${bg}">${l}</span>${c.txt}</a>`}
+function show(n){
+  const s=STEPS[n];
+  document.querySelectorAll('.n').forEach(e=>e.classList.toggle('on',s.on.includes(e.id)));
+  const done=STEPS.slice(0,n).flatMap(x=>x.edges.map(e=>e.slice(0,2).join('-')));
+  $('#svg').innerHTML=[...new Set(done)].map(k=>{const[a,b]=k.split('-');return`<path class="edge done" d="${edgePath(a,b)}"/>`}).join('')+
+    s.edges.map(([a,b,t])=>`<path class="edge live ${t||''}" d="${edgePath(a,b)}"/>`).join('');
+  const c=$('#cos');c.classList.toggle('active',!!s.cos);$('#doing').innerHTML=s.cos?`${s.cos}<b>…</b>`:'Idle';
+  $('#nowTxt').textContent=s.now;$('#nowChips').innerHTML=s.chips.map(chip).join('');
+  if(s.real){const r=$('#real');r.querySelector('.empty')?.remove();
+    s.real.forEach(x=>{const ex=[...r.querySelectorAll('a')].find(a=>a.dataset.t===x.t);const[l,bg]=ICON[x.k];
+      const html=`<div class="t"><span class="ic" style="background:${bg}">${l}</span>${x.t} ↗</div><div class="d">${x.d}</div>`;
+      if(ex)ex.innerHTML=html;else r.insertAdjacentHTML('afterbegin',`<a href="#" data-t="${x.t}" title="${x.k==='F'?SNOW:''}">${html}</a>`)})}
+  if(s.mlr){$('#mlr').textContent=s.mlr+'%';$('#mlr').style.color=s.mlr>87?'#d64545':'var(--green)';$('#mdot').style.left=Math.min(96,(s.mlr-83)/7*100)+'%'}
+  if(s.feed)$('#feed').insertAdjacentHTML('afterbegin',`<div class="it"><span class="t">now</span><span class="who ${s.feed[0]}">${s.feed[1]}</span><br>${s.feed[2]}</div>`);
+  // a running query flips to done after a moment, like the real feed
+  document.querySelectorAll('.chip.running').forEach(e=>setTimeout(()=>{e.classList.remove('running')},2200));
+}
+function next(){if(i<STEPS.length-1){i++;show(i)}else stop()}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}
+$('#play').onclick=()=>{if(timer)return stop();$('#play').textContent='❚❚ Pause';next();timer=setInterval(next,3800)};
+$('#stepb').onclick=()=>{stop();next()};
+$('#restart').onclick=()=>{stop();i=-1;$('#real').innerHTML='<div class="empty">Links appear here as each thing really happens.</div>';$('#feed').innerHTML='';$('#mlr').textContent='86.8%';$('#mlr').style.color='';$('#mdot').style.left='54%';
+ document.querySelectorAll('.n').forEach(e=>e.classList.remove('on'));$('#svg').innerHTML='';$('#cos').classList.remove('active');$('#doing').textContent='Idle';$('#nowTxt').textContent='Waiting for the vendor file…';$('#nowChips').innerHTML=''};
+document.addEventListener('click',e=>{if(e.target.closest('a[href="#"]'))e.preventDefault()});
+</script>
+</body>
+</html>
