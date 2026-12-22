@@ -348,4 +348,13 @@ def notes():
     return FileResponse(STATIC / "notes.html", headers={"Cache-Control": "no-store"})
 
 
+@app.middleware("http")
+async def no_stale_code(request: Request, call_next):
+    """JS/CSS must revalidate on every load: a cached exec.js kept showing the pre-fix reset screen after a redeploy (2026-12-22)."""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/") and request.url.path.endswith((".js", ".css", ".html")):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
