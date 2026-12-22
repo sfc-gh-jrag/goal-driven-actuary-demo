@@ -736,7 +736,7 @@ def reset(execute):
             msgs = channel_messages(ch)
             todo = []
             for m in msgs:
-                if m.get("subtype") in ("channel_join", "channel_purpose", "channel_topic"):
+                if m.get("subtype") in ("channel_join", "channel_purpose", "channel_topic", "tombstone"):
                     continue  # system messages cannot be deleted
                 todo.append(m)
                 if m.get("reply_count"):
@@ -972,8 +972,9 @@ def verify(prior_errors=()):
                 return False, f"{len(msgs)} messages, no Day-0 marker"
             last = max(float(m["ts"]) for m in marks)
             newer = [m for m in msgs if float(m["ts"]) > last]
-            old = len(msgs) - len(newer) - len(marks)
-            return not newer, f"{len(newer)} after Day-0 marker" + (f"; {old} older user messages kept (needs user token)" if old else "")
+            # join notices and "This message was deleted" tombstones cannot be deleted and are not leftovers
+            old = sum(1 for m in msgs if float(m["ts"]) < last and m.get("subtype") not in ("channel_join", "tombstone"))
+            return not newer, f"{len(newer)} after Day-0 marker" + (f"; {old} older user messages kept (posted outside demo_ops say)" if old else "")
         return f
 
     def c_jira():

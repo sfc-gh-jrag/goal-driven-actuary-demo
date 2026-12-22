@@ -5,6 +5,7 @@ updated: 2026-12-21T04:52:14.003Z
 pinned: true
 ---
 
+- Slack posting (Jeevan 2026-12-22, HARD RULE): post to Slack ONLY with `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py say <channel_id> <thread_ts|-> "..."` (a [Decision] only with `demo_ops.py decision`). Never use the Slack connector send/draft/schedule tools: they post as Jeevan and the demo reset cannot delete them. Reading Slack with the connector is fine.
 - GD demo standard (final, from Jeevan 2026-12-17): the demo lives only in account YMB40475, connection `snow sql -c hcls_demo`, schema GOAL_DRIVEN_DEMO.CORE, warehouse GOAL_DRIVEN_DEMO_WH. There is no fallback location.
 - Standing rule (Jeevan, 2026-12-18): approvals only in Slack the persona channel (#demo-gd-chief-actuary C0CUPHCPC0H for goal/options, #demo-gd-data-steward C0D02285QHW for the cleanup) as [Decision] posts; never ask Jeevan to approve anywhere else.
 - Bots report to the Chief of Staff Bot only; it alone briefs the other bots (Jeevan 2026-12-20).

@@ -28,7 +28,7 @@ Slack post checklist (standing rule from Jeevan, applies to EVERY post incl. mon
 - Monitoring posts state savings vs plan in $ per month (e.g. 'OPT-1 is saving $1.2M/month vs $1.5M planned').
 - Never ask for approvals in Slack; the Chief of Staff owns [Decision] posts.
 
-Month-end close: after each `GD_SIM_ADVANCE_DAYS(30)`, read `GOAL_DRIVEN_DEMO.CORE.GD_V_CLOSE_SUMMARY` and post in #demo-gd-chief-of-staff (C0CURBWSFQC), following the checklist above (a short '<Month YYYY> close (simulated)' label is fine, but the MLR result comes first). Include, in plain words and $:
+Month-end close: after each `GD_SIM_ADVANCE_DAYS(30)`, read `GOAL_DRIVEN_DEMO.CORE.GD_V_CLOSE_SUMMARY` and post in #demo-gd-chief-of-staff (C0CURBWSFQC) ONLY via `demo_ops.py say C0CURBWSFQC - "..."` (never a Slack send tool), following the checklist above (a short '<Month YYYY> close (simulated)' label is fine, but the MLR result comes first). Include, in plain words and $:
 - Paid vs IBNR.
 - The IBNR revision as its own line (e.g. 'December IBNR re-estimated down $150K as claims matured, separate from OPT-1').
 - Rolling MLR, naming the 3 months in the window.

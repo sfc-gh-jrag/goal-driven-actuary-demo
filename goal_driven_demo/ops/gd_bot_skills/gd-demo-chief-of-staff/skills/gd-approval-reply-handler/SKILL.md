@@ -29,7 +29,7 @@ description: Handle a Slack approve/reject/adjust reply to a [Decision] post in 
 ## Data-fix (REMEDIATION) approve
 
 1. Ack the approval once in the thread (a short '[CoS] Approved: cleanup starting.', no 'Done').
-2. Message gd-data-quality-lineage to run `demo_ops.py remediate <this run's KEY> "Claims Data Steward (Jeevan) approved in Slack <reply ts>"` and DM you the result. End the brief with 'Do not post anything in the persona approval channel (#demo-gd-chief-actuary / #demo-gd-data-steward); DM me your result.'
+2. Message gd-data-quality-lineage to run `demo_ops.py remediate <Jira key, e.g. COCD-55; NOT the batch id> "Claims Data Steward (Jeevan) approved in Slack <reply ts>"` and DM you the result. End the brief with 'Do not post anything in the persona approval channel (#demo-gd-chief-actuary / #demo-gd-data-steward); DM me your result.'
 3. Log in `approvals-watch` and `run-findings`, then END THE TURN. Don't wait, don't poll, don't post Done here.
 
 **When Data Quality's cleanup report arrives** (its own conversation): log it in `run-findings`. Confirm from the data: `snow sql -c hcls_demo --warehouse GOAL_DRIVEN_DEMO_WH --format json -q "select (select count(*) from GOAL_DRIVEN_DEMO.CORE.GD_QUARANTINE) q, (select count(*) from GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS where batch_id='<dup batch>') dup_in_claims"` (zero in claims and lines in quarantine = done). Then, in this same turn: post the one '[CoS] Done: ... MA MLR is back to X% ...' in the decision thread (unless a Done is already there), brief gd-fixit-engineer once with the Jira key plus root cause, mark `approvals-watch` no decision open, mark the task done, and end the turn. The recovery wake-up only confirms the goal.

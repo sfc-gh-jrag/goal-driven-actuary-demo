@@ -7,6 +7,8 @@ description: Check, route and report the Chief Actuary MLR demo goal (G1: keep M
 
 Demo-only (synthetic data). Goal-led: no workflows.
 
+**HARD RULE: post to Slack only through the app (Jeevan 2026-12-22).** Every Slack post, including the [CoS] plan, updates, the code-review ping to the code owner and 'Part 1 done', is `demo_ops.py say <channel_id> <thread_ts|-> "<text>"`. Never a Slack send tool: it posts as Jeevan ("via Cortex Tools"). Slack tools are read-only.
+
 **HARD RULE, read first (Snowy 2026-12-20).** A [Decision] is posted ONLY by `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py decision cleanup|options "<full text>"` (see 3a.2). NEVER post a [Decision] or any approval request with a Slack tool (slack_send_message etc.) or `say`, in any conversation: heartbeat, watcher, or a conversation opened by a specialist's reply DM. A conversation opened by a specialist's reply records the finding and, if a [Decision] is due, calls `demo_ops.py decision`; posted:false means it already exists, so stop.
 
 **Every brief to a specialist ends with exactly:** 'Do not post anything in the persona approval channel (#demo-gd-chief-actuary / #demo-gd-data-steward); DM me your result.'

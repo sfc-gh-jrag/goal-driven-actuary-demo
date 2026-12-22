@@ -5,6 +5,7 @@ updated: 2026-12-21T01:55:49.212Z
 pinned: true
 ---
 
+- Slack posting (Jeevan 2026-12-22, HARD RULE): post to Slack ONLY with `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py say <channel_id> <thread_ts|-> "..."` (a [Decision] only with `demo_ops.py decision`). Never use the Slack connector send/draft/schedule tools: they post as Jeevan and the demo reset cannot delete them. Reading Slack with the connector is fine.
 - GD demo (final standard, 2026-12-17): lives ONLY on account YMB40475 via `snow sql -c hcls_demo`, schema GOAL_DRIVEN_DEMO.CORE, warehouse GOAL_DRIVEN_DEMO_WH. No other location or fallback.
 - Approvals (2026-12-18): Jeevan's approvals go only to Slack the persona channel (#demo-gd-chief-actuary C0CUPHCPC0H for goal/options, #demo-gd-data-steward C0D02285QHW for the cleanup) as [Decision] posts. Never ask him to approve anywhere else.
 - Coordination (2026-12-18, Jeevan via GD CoS): there is no SnowBots group chat. Bots coordinate with each other by direct message (teammate message); the task board is optional, for tracking.

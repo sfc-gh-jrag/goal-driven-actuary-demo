@@ -136,8 +136,8 @@ header button,header .live-dot{white-space:nowrap;flex:none}
 [data-theme=dark]{--lbrief:#45b4f0;--lhuman:#ffbf33;--lact:#36d18f;--levent:#a68cf0}
 .card.flow{display:flex;flex-direction:column;padding:12px;overflow:hidden}
 .card.flow > ol{display:none}
-.lanes{position:relative;flex:1;min-height:300px}
-.lanes .lane{position:absolute;left:0;right:0;height:22%;transform:translateY(-50%);border:1px dashed var(--line);border-radius:12px}
+.lanes{position:relative;flex:1;min-height:380px}
+.lanes .lane{position:absolute;left:0;right:0;height:17.5%;transform:translateY(-50%);border:1px dashed var(--line);border-radius:12px}
 .lanes .lane span{position:absolute;left:10px;top:6px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700}
 svg.ledges{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:1}
 path.le{fill:none;stroke-width:2;opacity:.25}path.le.cur{opacity:1;stroke-width:2.6;stroke-dasharray:6 6;animation:dash 1s linear infinite}
@@ -235,3 +235,6 @@ header > div b{white-space:nowrap}
 .ln.cos.self small::after{content:"";font-size:10.5px;color:#fff;animation:cosdots 1.2s steps(4) infinite}
 @keyframes cosdots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 @media (prefers-reduced-motion:reduce){.ln.cos.self,.ln.cos.self .av::before,.ln.cos.self small::after{animation:none}}
+
+/* Enterprise Context: its own layer between bots and systems */
+.ln.ctx .av{border-radius:7px}.ln.ctx{border-color:color-mix(in srgb,#0d7c86 55%,var(--line))}

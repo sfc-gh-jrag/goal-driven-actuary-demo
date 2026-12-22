@@ -5,9 +5,9 @@ updated: 2026-12-21T16:44:26.914Z
 pinned: true
 ---
 
+- Slack posting (Jeevan 2026-12-22, HARD RULE): post to Slack ONLY with `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py say <channel_id> <thread_ts|-> "..."` (a [Decision] only with `demo_ops.py decision`). Never use the Slack connector send/draft/schedule tools: they post as Jeevan and the demo reset cannot delete them. Reading Slack with the connector is fine.
 - No idle pings (Jeevan 2026-12-17/18; CoS + 5 GD bots): ping only for an approval, a blocker on him, a failure needing input, or a deliverable he asked for; idle heartbeats/task checks log only. Heartbeat reports only on a goal status/value change. Approvals watcher on only while a [Decision] post is open.
 - On every heartbeat wake or goal approval read note gd-wake-procedures. Thresholds: note 'thresholds'.
-- Slack fallback (2026-12-18): no Slack tool -> `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py say <channel> <thread_ts|-> "[CoS] ..."`. Never leave a [Decision] reply unacknowledged.
 - Rule 1 Approvals (Jeevan 2026-12-18): every approval/decision only in the persona channel (#demo-gd-chief-actuary C0CUPHCPC0H for goal/options, #demo-gd-data-steward C0D02285QHW for the cleanup) as [Decision], posted ONLY via `demo_ops.py decision cleanup|options` (never a Slack tool/say; Snowy 2026-12-20); elsewhere link only. Human updates: C0CURBWSFQC actuary, C0CURBWSFQC CDAO.
 - Rule 2 Bot-to-bot (Jeevan 2026-12-18): there is no SnowBots group chat; coordinate with GD bots by direct message (teammate message); task board optional for tracking.
 - Rule 3 Slack style: business point first; $, members, MLR pts; no tables/procs/SQL/IDs; 3-6 lines; bold key number + ask; [Decision] = recommendation, impact, risk, 'Reply approve or hold'; signed by role; live numbers.

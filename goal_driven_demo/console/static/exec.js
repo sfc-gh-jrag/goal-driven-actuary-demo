@@ -111,9 +111,11 @@
     dq: ["Data Quality Bot", "Data trust", "bot"], trend: ["Trend Analyst Bot", "Cost drivers", "bot"], res: ["Reserving Bot", "Prices options", "bot"],
     fin: ["FinOps Bot", "Compute cost", "bot"], fix: ["Fix-it Bot", "Code fixes", "bot"],
     ca: ["Chief Actuary", "Owns the goal", "human"], ds: ["Data Steward", "Owns claims data", "human"], co: ["Code owner", "Reviews code", "human"], um: ["UM Director", "Owns UM policy", "human"],
-    meet: ["Meeting transcript", "Q1 MA Pricing Review", "sys"], ec: ["Enterprise Context", "Business Ontology · Semantic Views", "sys"], snow: ["Snowflake", "Claims data · MLR", "sys"], jira: ["Jira", "Incidents", "sys"], gh: ["GitHub", "Code · release", "sys"], umapp: ["UM application", "Policies", "sys"]};
-  const LP = {ca: [27, 14], ds: [46, 14], co: [65, 14], um: [84, 14], cos: [55, 39],
-    dq: [23, 63], trend: [39, 63], res: [55, 63], fin: [71, 63], fix: [87, 63], meet: [14, 88], ec: [29, 88], snow: [44, 88], jira: [58, 88], gh: [72, 88], umapp: [86, 88]};
+    meet: ["Meeting transcript", "Q1 MA Pricing Review", "sys"], ec: ["Enterprise Context", "Business Ontology · Semantic Views", "ctx"], snow: ["Snowflake", "Claims data · MLR", "sys"], jira: ["Jira", "Incidents", "sys"], gh: ["GitHub", "Code · release", "sys"], umapp: ["UM application", "Policies", "sys"]};
+  // five rows: Enterprise Context sits between the bots and the systems (every bot reads the governed definitions; it is not a data source)
+  const LP = {ca: [27, 10], ds: [46, 10], co: [65, 10], um: [84, 10], cos: [55, 30],
+    dq: [23, 50], trend: [39, 50], res: [55, 50], fin: [71, 50], fix: [87, 50], ec: [55, 70],
+    meet: [18, 90], snow: [36, 90], jira: [54, 90], gh: [70, 90], umapp: [86, 90]};
   const LSYS = {meet: ["▤", "#5b6b80"], ec: ["◈", "#0d7c86"], snow: ['<img src="/static/snowflake.png" alt="">', "#fff"], jira: ["J", "#1868db"], gh: ["G", "#24292f"], umapp: ["UM", "#7a4bd0"]};
   const LK = {brief: "var(--lbrief)", reply: "var(--lbrief)", ask: "var(--lhuman)", ok: "var(--lhuman)", act: "var(--lact)", event: "var(--levent)"};
   let _pbN = 0;
@@ -125,10 +127,10 @@
       + `<g class="pbz"><rect x="34" y="42" width="14" height="3" rx="1.5" fill="#1b2533"/><rect x="52" y="42" width="14" height="3" rx="1.5" fill="#1b2533"/></g></svg>`; };
   function lanesInit(card) {
     const st = document.createElement("div"); st.className = "lanes";
-    st.innerHTML = '<svg class="ledges"></svg>' + [["People", 13], ["Chief of Staff", 38], ["Specialist Bots", 62], ["Systems", 87]]
+    st.innerHTML = '<svg class="ledges"></svg>' + [["People", 10], ["Chief of Staff", 30], ["Specialist Bots", 50], ["Enterprise Context", 70], ["Systems", 90]]
       .map(([t, y]) => `<div class="lane" style="top:${y}%"><span>${t}</span></div>`).join("") +
       Object.entries(LN).map(([id, [nm, role, g]]) => {
-        const av = g === "cos" ? `<span class="av"><img src="/static/snowflake.png" alt=""></span>` : g === "sys" ? `<span class="av" style="background:${LSYS[id][1]}">${LSYS[id][0]}</span>`
+        const av = g === "cos" ? `<span class="av"><img src="/static/snowflake.png" alt=""></span>` : g === "sys" || g === "ctx" ? `<span class="av" style="background:${LSYS[id][1]}">${LSYS[id][0]}</span>`
                  : g === "bot" ? `<span class="av pbw">${botFace()}</span>`
                  : `<span class="av">${nm.split(" ").map(w => w[0]).join("").slice(0, 2)}</span>`;
         const sh = nm.replace(/ Bot$/, "").replace("Chief Actuary", "Chief Actuary");
