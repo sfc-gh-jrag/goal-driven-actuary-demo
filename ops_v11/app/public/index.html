@@ -3,81 +3,141 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plan Operations · Utilization Management</title>
+<title>Clarity UM · Northbridge Health Plan</title>
 <style>
-  :root { --bg:#f6f8fb; --panel:#fff; --ink:#1b2430; --muted:#5b6777; --line:#e2e7ee; --brand:#29b5e8; --brand-ink:#0b5d7a;
-          --ok:#1f8a4c; --ok-bg:#e6f5ec; --warn:#a15c00; --warn-bg:#fff3e0; --bad:#b42318; --bad-bg:#fdecea; --chip:#eef2f7; }
-  [data-theme="dark"] { --bg:#0f141b; --panel:#171e27; --ink:#e6edf5; --muted:#9aa7b6; --line:#273241; --brand:#29b5e8; --brand-ink:#7fd3f1;
-          --ok:#5fd08f; --ok-bg:#13301f; --warn:#f0b35a; --warn-bg:#33260f; --bad:#ff8a80; --bad-bg:#3a1714; --chip:#222c38; }
+  :root { --bg:#f3f5f9; --panel:#fff; --rail:#0e2a47; --rail-ink:#c9d6e6; --rail-on:#fff; --ink:#18212d; --muted:#5d6979; --line:#e1e6ee; --soft:#f7f9fc;
+          --brand:#1f6feb; --brand-ink:#174ea6; --ok:#1a7f45; --ok-bg:#e4f4ea; --warn:#9a5b00; --warn-bg:#fff2dc; --bad:#b42318; --bad-bg:#fdecea; --chip:#edf1f7; --sel:#eaf2ff; }
+  [data-theme="dark"] { --bg:#0c1118; --panel:#141b25; --rail:#0a1626; --rail-ink:#8fa3bb; --ink:#e4ebf3; --muted:#93a1b2; --line:#253142; --soft:#101722;
+          --brand:#4c8dff; --brand-ink:#9cc0ff; --ok:#5fcf8c; --ok-bg:#12301f; --warn:#f0b35a; --warn-bg:#33260f; --bad:#ff8a80; --bad-bg:#3a1714; --chip:#1e2836; --sel:#16253d; }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif; background:var(--bg); color:var(--ink); }
-  header { display:flex; align-items:center; gap:16px; padding:14px 24px; background:var(--panel); border-bottom:1px solid var(--line); }
-  header .logo { width:32px; height:32px; border-radius:8px; background:var(--brand); display:grid; place-items:center; color:#fff; font-weight:700; }
-  header h1 { font-size:16px; margin:0; } header .sub { color:var(--muted); font-size:12px; }
-  header .spacer { flex:1; }
-  .who { font-size:12px; color:var(--muted); } .who b { color:var(--ink); }
-  button { font:inherit; cursor:pointer; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--ink); padding:7px 12px; }
+  body { margin:0; font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  .app { display:grid; grid-template-columns:232px 1fr; min-height:100vh; }
+  aside { background:var(--rail); color:var(--rail-ink); display:flex; flex-direction:column; }
+  .brand { display:flex; gap:10px; align-items:center; padding:16px 16px 14px; border-bottom:1px solid rgba(255,255,255,.08); }
+  .brand .mark { width:34px; height:34px; border-radius:9px; background:linear-gradient(135deg,#3fa2ff,#1f6feb); display:grid; place-items:center; color:#fff; font-weight:800; font-size:15px; }
+  .brand b { color:#fff; display:block; font-size:14px; } .brand span { font-size:11px; }
+  #tabs { display:flex; flex-direction:column; padding:10px 8px; gap:2px; }
+  #tabs .sec { font-size:10px; letter-spacing:.09em; text-transform:uppercase; padding:12px 10px 4px; opacity:.7; }
+  #tabs button { all:unset; cursor:pointer; display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:7px; color:var(--rail-ink); font-size:13px; }
+  #tabs button:hover { background:rgba(255,255,255,.06); }
+  #tabs button.on { background:rgba(76,141,255,.22); color:var(--rail-on); font-weight:600; }
+  #tabs .ic { width:18px; text-align:center; opacity:.9; }
+  #tabs .count { margin-left:auto; background:#e5484d; color:#fff; border-radius:10px; padding:0 7px; font-size:11px; font-weight:700; }
+  #tabs .count.z { background:rgba(255,255,255,.12); color:var(--rail-ink); font-weight:500; }
+  .railfoot { margin-top:auto; padding:12px 16px; font-size:11px; border-top:1px solid rgba(255,255,255,.08); }
+  .top { display:flex; align-items:center; gap:14px; padding:10px 22px; background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  .crumb { font-size:12px; color:var(--muted); } .crumb b { color:var(--ink); font-size:15px; display:block; }
+  .search { flex:1; max-width:460px; margin-left:18px; display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--soft); color:var(--muted); }
+  .search input { all:unset; flex:1; color:var(--ink); }
+  .spacer { flex:1; }
+  .env { font-size:11px; font-weight:700; border-radius:5px; padding:3px 7px; background:var(--chip); color:var(--muted); letter-spacing:.04em; }
+  .bell { position:relative; font-size:16px; color:var(--muted); } .bell i { position:absolute; top:-6px; right:-8px; background:#e5484d; color:#fff; font-style:normal; font-size:10px; border-radius:8px; padding:0 5px; font-weight:700; }
+  .who { display:flex; align-items:center; gap:9px; font-size:12px; color:var(--muted); } .who b { color:var(--ink); display:block; font-size:12.5px; }
+  .av { width:32px; height:32px; border-radius:50%; background:#c7d7f5; color:#174ea6; display:grid; place-items:center; font-weight:700; }
+  button { font:inherit; cursor:pointer; border-radius:7px; border:1px solid var(--line); background:var(--panel); color:var(--ink); padding:6px 12px; }
   button.primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
   button.danger { color:var(--bad); }
-  button:disabled { opacity:.5; cursor:default; }
-  nav { display:flex; gap:4px; padding:0 24px; background:var(--panel); border-bottom:1px solid var(--line); }
-  nav button { border:none; border-bottom:2px solid transparent; border-radius:0; padding:12px 14px; color:var(--muted); background:none; }
-  nav button.on { color:var(--ink); border-bottom-color:var(--brand); font-weight:600; }
-  nav .count { background:var(--chip); border-radius:10px; padding:0 7px; margin-left:6px; font-size:12px; }
-  main { padding:20px 24px; max-width:1240px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:14px; }
-  .row { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
-  .title { font-size:16px; font-weight:600; margin:0 0 4px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  main { padding:18px 22px 40px; }
+  .h { display:flex; align-items:baseline; gap:12px; margin:0 0 12px; } .h h2 { margin:0; font-size:19px; } .h .meta { margin-left:auto; }
   .meta { color:var(--muted); font-size:12px; }
-  .chip { display:inline-block; background:var(--chip); border-radius:6px; padding:2px 8px; font-size:12px; margin-right:6px; }
-  .status { font-size:12px; font-weight:600; border-radius:6px; padding:3px 8px; }
-  .s-QUEUED { background:var(--warn-bg); color:var(--warn); } .s-ACCEPTED { background:#e7f3fb; color:var(--brand-ink); }
-  [data-theme="dark"] .s-ACCEPTED { background:#10283a; }
-  .s-ENABLED, .s-ACTIVE { background:var(--ok-bg); color:var(--ok); } .s-REJECTED, .s-WITHDRAWN, .s-RETIRED { background:var(--bad-bg); color:var(--bad); }
-  .kpis { display:grid; grid-template-columns:repeat(4, minmax(140px,1fr)); gap:10px; margin:14px 0; }
-  .kpi { border:1px solid var(--line); border-radius:10px; padding:10px 12px; } .kpi .v { font-size:20px; font-weight:700; } .kpi .l { color:var(--muted); font-size:12px; }
-  .evidence { white-space:pre-wrap; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:13px; }
-  .actions { display:flex; gap:8px; align-items:center; margin-top:12px; }
-  .actions input { flex:1; min-width:220px; padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--ink); font:inherit; }
-  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  .pad { padding:16px 18px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:16px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .kpi .l { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; } .kpi .v { font-size:22px; font-weight:700; margin-top:2px; } .kpi .s { font-size:11.5px; color:var(--muted); }
+  .tw { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
   th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
-  th { color:var(--muted); font-weight:600; background:var(--bg); }
+  th { color:var(--muted); font-weight:600; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; background:var(--soft); position:sticky; top:0; }
+  tr.rowsel { cursor:pointer; } tr.rowsel:hover td { background:var(--soft); } tr.rowsel.on td { background:var(--sel); }
   td.num { text-align:right; font-variant-numeric:tabular-nums; }
-  .empty { color:var(--muted); padding:30px; text-align:center; }
-  .toast { position:fixed; bottom:20px; right:20px; background:var(--ink); color:var(--panel); padding:10px 14px; border-radius:8px; display:none; }
+  .chip { display:inline-block; background:var(--chip); border-radius:5px; padding:1px 7px; font-size:11.5px; margin:0 4px 3px 0; }
+  .status { font-size:11px; font-weight:700; border-radius:5px; padding:2px 7px; letter-spacing:.03em; white-space:nowrap; }
+  .s-QUEUED { background:var(--warn-bg); color:var(--warn); } .s-ACCEPTED { background:var(--sel); color:var(--brand-ink); }
+  .s-ENABLED, .s-ACTIVE { background:var(--ok-bg); color:var(--ok); } .s-REJECTED, .s-WITHDRAWN, .s-RETIRED { background:var(--bad-bg); color:var(--bad); }
+  .pri { font-size:11px; font-weight:700; } .pri.hi { color:var(--bad); } .pri.md { color:var(--warn); } .pri.lo { color:var(--muted); }
+  .sla { font-variant-numeric:tabular-nums; font-size:12px; } .sla.late { color:var(--bad); font-weight:600; }
+  .split { display:grid; grid-template-columns:minmax(440px,1fr) 1.3fr; gap:14px; align-items:start; }
+  .case-h { padding:14px 18px; border-bottom:1px solid var(--line); }
+  .case-h .id { font-size:11.5px; color:var(--muted); font-weight:600; letter-spacing:.03em; }
+  .case-h .title { font-size:17px; font-weight:700; margin:3px 0 6px; }
+  .subtabs { display:flex; gap:2px; padding:0 12px; border-bottom:1px solid var(--line); }
+  .subtabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; padding:10px 10px; color:var(--muted); }
+  .subtabs button.on { color:var(--ink); border-bottom-color:var(--brand); font-weight:600; }
+  .kv { display:grid; grid-template-columns:170px 1fr; gap:7px 14px; font-size:13px; } .kv .k { color:var(--muted); }
+  .impact { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:4px 0 14px; }
+  .impact div { background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:9px 11px; } .impact b { display:block; font-size:18px; } .impact span { font-size:11.5px; color:var(--muted); }
+  .evidence { white-space:pre-wrap; background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:11px 13px; font-size:13px; }
+  .gauge { height:10px; border-radius:5px; background:var(--chip); position:relative; margin:22px 0 8px; }
+  .gauge .band { position:absolute; top:0; bottom:0; background:rgba(26,127,69,.35); border-radius:5px; }
+  .gauge .mk { position:absolute; top:-18px; transform:translateX(-50%); font-size:11px; font-weight:700; white-space:nowrap; }
+  .gauge .mk:after { content:""; position:absolute; left:50%; top:15px; width:2px; height:12px; background:currentColor; }
+  .gauge .mk.below { top:16px; } .gauge .mk.below:after { top:-6px; height:8px; }
+  .decide { border-top:1px solid var(--line); padding:14px 18px; background:var(--soft); border-radius:0 0 10px 10px; }
+  .decide textarea, .decide input[type=text] { width:100%; padding:8px 10px; border-radius:7px; border:1px solid var(--line); background:var(--panel); color:var(--ink); font:inherit; resize:vertical; }
+  .att { display:flex; gap:8px; align-items:flex-start; margin:10px 0; font-size:12.5px; }
+  .dbtns { display:flex; gap:8px; justify-content:flex-end; }
+  .empty { color:var(--muted); padding:34px; text-align:center; }
+  .timeline { list-style:none; margin:0; padding:0; } .timeline li { position:relative; padding:0 0 12px 18px; font-size:12.5px; }
+  .timeline li:before { content:""; position:absolute; left:3px; top:6px; width:8px; height:8px; border-radius:50%; background:var(--brand); }
+  .timeline li:after { content:""; position:absolute; left:6px; top:16px; bottom:0; width:2px; background:var(--line); } .timeline li:last-child:after { display:none; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .toast { position:fixed; bottom:20px; right:20px; background:var(--ink); color:var(--panel); padding:10px 14px; border-radius:8px; display:none; z-index:20; }
+  .foot { margin-top:18px; font-size:11px; color:var(--muted); text-align:center; }
   a { color:var(--brand-ink); }
+  @media (max-width: 1100px) { .split, .grid2 { grid-template-columns:1fr; } .app { grid-template-columns:64px 1fr; } .brand div, #tabs .sec, #tabs .lbl, .railfoot { display:none; } }
 </style>
 </head>
 <body>
-<header>
-  <div class="logo">PO</div>
-  <div><h1>Plan Operations · Utilization Management</h1><div class="sub">Medicare Advantage · operational system of record (Snowflake Postgres)</div></div>
-  <div class="spacer"></div>
-  <div class="who">Signed in as <b id="me">…</b> · UM Director</div>
-  <button id="theme" title="Toggle theme">Dark</button>
-</header>
-<nav id="tabs">
-  <button data-tab="queue">Work queue<span class="count" id="c-queue">0</span></button>
-  <button data-tab="decided">Decided</button>
-  <button data-tab="policies">Active UM policies<span class="count" id="c-pol">0</span></button>
-  <button data-tab="contracts">Provider contracts</button>
-  <button data-tab="audit">Audit log</button>
-</nav>
-<main id="view"></main>
+<div class="app">
+  <aside>
+    <div class="brand"><div class="mark">C</div><div><b>Clarity UM</b><span>Northbridge Health Plan</span></div></div>
+    <nav id="tabs">
+      <div class="sec">Utilization management</div>
+      <button data-tab="dash"><span class="ic">▦</span><span class="lbl">Dashboard</span></button>
+      <button data-tab="queue"><span class="ic">☰</span><span class="lbl">Work queue</span><span class="count" id="c-queue">0</span></button>
+      <button data-tab="decided"><span class="ic">✓</span><span class="lbl">Decided</span></button>
+      <div class="sec">Policy &amp; network</div>
+      <button data-tab="policies"><span class="ic">◈</span><span class="lbl">Active UM policies</span><span class="count z" id="c-pol">0</span></button>
+      <button data-tab="contracts"><span class="ic">⌂</span><span class="lbl">Provider contracts</span></button>
+      <div class="sec">Compliance</div>
+      <button data-tab="audit"><span class="ic">≡</span><span class="lbl">Audit log</span></button>
+    </nav>
+    <div class="railfoot">Medicare Advantage · H1234<br>Plan year 2027</div>
+  </aside>
+  <div>
+    <div class="top">
+      <div class="crumb">Clarity UM<b id="crumb">Work queue</b></div>
+      <label class="search">⌕ <input id="q" placeholder="Search cases, providers, policies"></label>
+      <div class="spacer"></div>
+      <span class="env">PROD · MA</span>
+      <span class="bell" title="Items awaiting your decision">🔔<i id="bell">0</i></span>
+      <div class="who"><div class="av" id="av">UM</div><div><b id="me">…</b>UM Director</div></div>
+      <button id="theme" title="Toggle theme">Dark</button>
+    </div>
+    <main id="view"></main>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const fmt$ = (n) => n == null ? "—" : "$" + (Number(n) / 1e6).toFixed(1) + "M";
-const ts = (t) => t ? new Date(t).toLocaleString() : "—";
-const state = { tab: localStorage.getItem("po.tab") || "queue", theme: localStorage.getItem("po.theme") || "light", data: {} };
+const ts = (t) => t ? new Date(t).toLocaleString([], { month:"short", day:"numeric", hour:"numeric", minute:"2-digit" }) : "—";
+const day = (t) => t ? String(t).slice(0, 10) : "—";
+const LBL = { dash:"Dashboard", queue:"Work queue", decided:"Decided", policies:"Active UM policies", contracts:"Provider contracts", audit:"Audit log" };
+const SLA_H = 72; // review SLA for plan-initiated policy changes
+// UI state survives the 15 s refresh and a reload: tab, selected case, sub-tab, search, draft note and attestation.
+const S = JSON.parse(localStorage.getItem("um.ui") || "{}");
+const state = Object.assign({ tab:"queue", sel:null, sub:"summary", q:"", notes:{}, att:{} }, S, { theme: localStorage.getItem("po.theme") || "light", data:{} });
+const save = () => localStorage.setItem("um.ui", JSON.stringify({ tab:state.tab, sel:state.sel, sub:state.sub, q:state.q, notes:state.notes, att:state.att }));
 
-function applyTheme() {
-  document.documentElement.dataset.theme = state.theme;
-  $("#theme").textContent = state.theme === "dark" ? "Light" : "Dark";
-}
-$("#theme").onclick = () => { state.theme = state.theme === "dark" ? "light" : "dark"; localStorage.setItem("po.theme", state.theme); applyTheme(); };
-document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => { state.tab = b.dataset.tab; localStorage.setItem("po.tab", state.tab); render(); });
+function applyTheme() { document.documentElement.dataset.theme = state.theme; $("#theme").textContent = state.theme === "dark" ? "Light" : "Dark"; }
+$("#theme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; localStorage.setItem("po.theme", state.theme); applyTheme(); });
+document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { state.tab = b.dataset.tab; save(); render(); }));
+$("#q").value = state.q;
+$("#q").addEventListener("input", (e) => { state.q = e.target.value; save(); render(); });
 
 function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; setTimeout(() => t.style.display = "none", 3500); }
 async function get(u) { const r = await fetch(u); if (!r.ok) throw new Error((await r.json()).error || r.statusText); return r.json(); }
@@ -85,85 +145,157 @@ async function get(u) { const r = await fetch(u); if (!r.ok) throw new Error((aw
 async function load() {
   const [actions, policies, contracts, audit] = await Promise.all(["api/actions", "api/policies", "api/contracts", "api/audit"].map(get));
   state.data = { actions, policies, contracts, audit };
-  $("#c-queue").textContent = actions.filter((a) => a.status === "QUEUED").length;
+  const open = actions.filter((a) => a.status === "QUEUED").length;
+  $("#c-queue").textContent = open; $("#c-queue").classList.toggle("z", !open); $("#bell").textContent = open; $("#bell").style.display = open ? "" : "none";
   $("#c-pol").textContent = policies.filter((p) => p.policy_status === "ACTIVE").length;
   render();
 }
 
-function actionCard(a, decidable) {
+const match = (o) => !state.q || JSON.stringify(o).toLowerCase().includes(state.q.toLowerCase());
+const caseNo = (a) => "UM-" + String(a.action_id).replace(/[^A-Z0-9]/gi, "").slice(-10).toUpperCase();
+const pri = (a) => Number(a.annual_value_usd) >= 50e6 ? ["hi", "High"] : Number(a.annual_value_usd) >= 10e6 ? ["md", "Medium"] : ["lo", "Routine"];
+function slaLeft(a) {
+  const due = new Date(a.endorsed_at || a.created_at).getTime() + SLA_H * 3600e3, h = (due - Date.now()) / 3600e3;
+  return h < 0 ? `<span class="sla late">Overdue ${Math.ceil(-h)}h</span>` : `<span class="sla">${Math.floor(h)}h ${Math.floor((h % 1) * 60)}m left</span>`;
+}
+const scope = (a) => [a.provider_system, a.claim_category && (a.claim_category + (a.claim_subcategory ? " · " + a.claim_subcategory : "")), a.hcpcs_scope && "HCPCS " + a.hcpcs_scope].filter(Boolean);
+
+function gauge(a) {
+  const landing = Number(a.landing_mlr_pct), now = landing ? landing + Number(a.expected_mlr_pts) : null;
+  if (!landing) return "";
+  const lo = 83, hi = 90, x = (v) => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+  return `<div class="meta">Medical loss ratio, rolling 3 months · target band 86–87% · CMS floor 85%</div>
+    <div class="gauge"><div class="band" style="left:${x(86)}%;width:${x(87) - x(86)}%"></div>
+      <span class="mk" style="left:${x(85)}%;color:var(--muted)">85% floor</span>
+      <span class="mk" style="left:${x(now)}%;color:var(--bad)">Today ${now.toFixed(2)}%</span>
+      <span class="mk below" style="left:${x(landing)}%;color:var(--ok)">After ${landing}%</span></div><div style="height:30px"></div>`;
+}
+
+function caseDetail(a, decidable) {
+  const id = esc(a.action_id), hist = (state.data.audit || []).filter((e) => e.action_id === a.action_id);
+  const sub = { summary: `
+      <div class="impact">
+        <div><b>−${Number(a.expected_mlr_pts).toFixed(2)} pts</b><span>Expected MLR impact</span></div>
+        <div><b>${a.landing_mlr_pct ?? "—"}%</b><span>Projected MLR landing</span></div>
+        <div><b>${fmt$(a.annual_value_usd)}</b><span>Annualized value</span></div>
+        <div><b>${(Number(a.reduction_pct) * 100).toFixed(1)}%</b><span>Cost reduction on scope</span></div>
+      </div>${gauge(a)}
+      <div class="kv">
+        <div class="k">Request type</div><div>${esc(String(a.action_type).replace(/_/g, " "))}</div>
+        <div class="k">Scope</div><div>${scope(a).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}</div>
+        <div class="k">Requested by</div><div>Chief Actuary's office · endorsed by <b>${esc(a.endorsed_by)}</b> ${ts(a.endorsed_at)}</div>
+        <div class="k">Prepared by</div><div>${esc(a.created_by_agent)} (agent)</div>
+        <div class="k">Effective</div><div>${esc(a.requested_effective_date ? day(a.requested_effective_date) : "On enablement")}</div>
+        <div class="k">References</div><div>${a.jira_key ? "Jira " + esc(a.jira_key) : "—"}${a.memo_url ? ` · <a href="${esc(a.memo_url)}" target="_blank" rel="noopener">Actuarial memo</a>` : ""}</div>
+      </div>`,
+    evidence: `<div class="evidence">${esc(a.evidence)}</div>`,
+    history: hist.length ? `<ul class="timeline">${hist.map((e) => `<li><b>${esc(e.tool_name)}</b> · ${esc(e.actor)} <span class="chip">${esc(e.actor_type)}</span><br><span class="meta">${ts(e.event_ts)}${e.detail ? " · " + esc(e.detail) : ""}</span></li>`).join("")}</ul>` : `<div class="meta">No events recorded yet.</div>` };
   return `<div class="card">
-    <div class="row"><div style="flex:1">
+    <div class="case-h"><div class="id">${caseNo(a)} · ${id}</div>
       <div class="title">${esc(a.title)}</div>
-      <div class="meta">${esc(a.action_id)} · from the Chief Actuary's office · endorsed by <b>${esc(a.endorsed_by)}</b> ${ts(a.endorsed_at)} · drafted by ${esc(a.created_by_agent)}</div>
-    </div><span class="status s-${a.status}">${a.status}</span></div>
-    <div style="margin-top:10px">
-      <span class="chip">${esc(a.action_type.replace(/_/g, " "))}</span>
-      ${a.provider_system ? `<span class="chip">${esc(a.provider_system)}</span>` : ""}
-      <span class="chip">${esc(a.claim_category)}${a.claim_subcategory ? " · " + esc(a.claim_subcategory) : ""}</span>
-      ${a.hcpcs_scope ? `<span class="chip">HCPCS ${esc(a.hcpcs_scope)}</span>` : ""}
-    </div>
-    <div class="kpis">
-      <div class="kpi"><div class="v">−${Number(a.expected_mlr_pts).toFixed(2)} pts</div><div class="l">Expected MLR impact</div></div>
-      <div class="kpi"><div class="v">${a.landing_mlr_pct ?? "—"}%</div><div class="l">Projected MLR landing</div></div>
-      <div class="kpi"><div class="v">${fmt$(a.annual_value_usd)}</div><div class="l">Annualized value</div></div>
-      <div class="kpi"><div class="v">${(Number(a.reduction_pct) * 100).toFixed(1)}%</div><div class="l">Cost reduction on scope</div></div>
-    </div>
-    <div class="evidence">${esc(a.evidence)}</div>
-    <div class="meta" style="margin-top:8px">${a.jira_key ? "Jira " + esc(a.jira_key) + " · " : ""}${a.memo_url ? `<a href="${esc(a.memo_url)}" target="_blank" rel="noopener">Actuarial memo</a> · ` : ""}Requested effective ${esc(a.requested_effective_date ? String(a.requested_effective_date).slice(0, 10) : "on enablement")}</div>
-    ${decidable ? `<div class="actions"><input id="note-${esc(a.action_id)}" placeholder="Decision note (optional)">
-      <button class="danger" data-d="REJECTED" data-id="${esc(a.action_id)}">Reject</button>
-      <button class="primary" data-d="ACCEPTED" data-id="${esc(a.action_id)}">Accept</button></div>`
-      : `<div class="meta" style="margin-top:8px">Decided by <b>${esc(a.decided_by || "—")}</b> ${ts(a.decided_at)}${a.decision_note ? " · “" + esc(a.decision_note) + "”" : ""}</div>`}
+      <span class="status s-${a.status}">${a.status}</span> <span class="pri ${pri(a)[0]}">● ${pri(a)[1]} priority</span>
+      ${a.status === "QUEUED" ? " · " + slaLeft(a) : ""}</div>
+    <div class="subtabs">${[["summary", "Summary"], ["evidence", "Clinical & cost evidence"], ["history", "History"]].map(([k, l]) =>
+      `<button data-sub="${k}" class="${state.sub === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="pad">${sub[state.sub] || sub.summary}</div>
+    ${decidable ? `<div class="decide">
+      <label class="meta" for="note-${id}">Decision rationale</label>
+      <input type="text" id="note-${id}" placeholder="Decision note (optional)" value="${esc(state.notes[a.action_id] || "")}">
+      <label class="att"><input type="checkbox" id="att-${id}" ${state.att[a.action_id] ? "checked" : ""}>
+        <span>I have reviewed the evidence and attest this policy change is consistent with plan UM criteria and CMS requirements. My name and time are recorded as the approver.</span></label>
+      <div class="dbtns"><button class="danger" data-d="REJECTED" data-id="${id}">Reject</button>
+        <button class="primary" data-d="ACCEPTED" data-id="${id}" ${state.att[a.action_id] ? "" : "disabled"}>Accept</button></div></div>`
+      : `<div class="decide meta">Decided by <b>${esc(a.decided_by || "—")}</b> ${ts(a.decided_at)}${a.decision_note ? " · “" + esc(a.decision_note) + "”" : ""}</div>`}
   </div>`;
+}
+
+function caseList(list, decidable, empty) {
+  if (!list.length) return `<div class="card empty">${empty}</div>`;
+  if (!list.some((a) => a.action_id === state.sel)) state.sel = list[0].action_id;
+  const sel = list.find((a) => a.action_id === state.sel);
+  return `<div class="split"><div class="card tw"><table><thead><tr><th>Case</th><th>Request</th><th>Priority</th><th>${decidable ? "SLA" : "Decided"}</th><th>Status</th></tr></thead><tbody>
+    ${list.map((a) => `<tr class="rowsel ${a.action_id === state.sel ? "on" : ""}" data-sel="${esc(a.action_id)}">
+      <td style="white-space:nowrap"><b>${caseNo(a)}</b><br><span class="meta">${ts(a.created_at)}</span></td>
+      <td>${esc(a.title)}<br>${scope(a).slice(0, 2).map((s) => `<span class="chip">${esc(s)}</span>`).join("")}</td>
+      <td><span class="pri ${pri(a)[0]}">● ${pri(a)[1]}</span><br><span class="meta">${fmt$(a.annual_value_usd)}/yr</span></td>
+      <td>${decidable ? slaLeft(a) : `<span class="meta">${ts(a.decided_at)}</span>`}</td>
+      <td><span class="status s-${a.status}">${a.status}</span></td></tr>`).join("")}
+    </tbody></table></div>${caseDetail(sel, decidable)}</div>`;
 }
 
 function table(cols, rows) {
   if (!rows.length) return `<div class="card empty">Nothing here yet.</div>`;
-  return `<table><thead><tr>${cols.map((c) => `<th>${c[0]}</th>`).join("")}</tr></thead><tbody>${rows.map((r) =>
-    `<tr>${cols.map((c) => `<td class="${c[2] || ""}">${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  return `<div class="card tw"><table><thead><tr>${cols.map((c) => `<th>${c[0]}</th>`).join("")}</tr></thead><tbody>${rows.map((r) =>
+    `<tr>${cols.map((c) => `<td class="${c[2] || ""}">${c[1](r)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function dashboard(d) {
+  const open = d.actions.filter((a) => a.status === "QUEUED"), decided = d.actions.filter((a) => a.decided_at);
+  const act = d.policies.filter((p) => p.policy_status === "ACTIVE");
+  const hrs = decided.map((a) => (new Date(a.decided_at) - new Date(a.endorsed_at || a.created_at)) / 3600e3).filter((h) => h >= 0);
+  const avg = hrs.length ? hrs.reduce((x, y) => x + y, 0) / hrs.length : null;
+  const val = d.actions.filter((a) => act.some((p) => p.action_id === a.action_id)).reduce((s, a) => s + Number(a.annual_value_usd || 0), 0);
+  return `<div class="kpis">
+      <div class="kpi"><div class="l">Awaiting my decision</div><div class="v">${open.length}</div><div class="s">${open.filter((a) => pri(a)[0] === "hi").length} high priority</div></div>
+      <div class="kpi"><div class="l">Avg time to decision</div><div class="v">${avg == null ? "—" : avg < 1 ? Math.round(avg * 60) + " min" : avg.toFixed(1) + " h"}</div><div class="s">SLA ${SLA_H} h · ${decided.length} decided</div></div>
+      <div class="kpi"><div class="l">Active UM policies</div><div class="v">${act.length}</div><div class="s">${d.policies.length} on record</div></div>
+      <div class="kpi"><div class="l">Annualized value, active</div><div class="v">${fmt$(val)}</div><div class="s">from accepted recommendations</div></div>
+      <div class="kpi"><div class="l">Provider contracts</div><div class="v">${d.contracts.length}</div><div class="s">in network</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="pad"><b>Needs your decision</b>${open.length ? open.map((a) => `<div style="margin-top:10px"><a href="#" data-goto="${esc(a.action_id)}">${caseNo(a)} · ${esc(a.title)}</a><br><span class="meta">${fmt$(a.annual_value_usd)}/yr · </span>${slaLeft(a)}</div>`).join("") : `<div class="meta" style="margin-top:8px">Nothing waiting. You're up to date.</div>`}</div></div>
+      <div class="card"><div class="pad"><b>Recent activity</b><ul class="timeline" style="margin-top:10px">${d.audit.slice(0, 6).map((e) => `<li><b>${esc(e.tool_name)}</b> · ${esc(e.actor)}<br><span class="meta">${ts(e.event_ts)}</span></li>`).join("") || `<li class="meta">No activity yet.</li>`}</ul></div></div>
+    </div>`;
 }
 
 function render() {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === state.tab));
+  $("#crumb").textContent = LBL[state.tab];
   const d = state.data; if (!d.actions) return;
-  const v = $("#view");
-  if (state.tab === "queue") {
-    const qd = d.actions.filter((a) => a.status === "QUEUED");
-    v.innerHTML = qd.length ? qd.map((a) => actionCard(a, true)).join("") : `<div class="card empty">No recommendations waiting for you.</div>`;
-  } else if (state.tab === "decided") {
-    const dd = d.actions.filter((a) => a.status !== "QUEUED");
-    v.innerHTML = dd.length ? dd.map((a) => actionCard(a, false)).join("") : `<div class="card empty">No decisions yet.</div>`;
-  } else if (state.tab === "policies") {
-    v.innerHTML = table([["Policy", (r) => `<b>${esc(r.policy_id)}</b><br><span class="meta">${esc(r.policy_name)}</span>`],
+  const v = $("#view"), A = d.actions.filter(match);
+  const head = (t, m) => `<div class="h"><h2>${t}</h2><span class="meta">${m}</span></div>`;
+  if (state.tab === "dash") v.innerHTML = head("Good day", "Live from the UM system of record") + dashboard(d);
+  else if (state.tab === "queue") v.innerHTML = head("Work queue", "Plan-initiated policy changes routed to the UM Director") +
+    caseList(A.filter((a) => a.status === "QUEUED"), true, "No recommendations waiting for you.");
+  else if (state.tab === "decided") v.innerHTML = head("Decided", "Accepted and rejected requests") + caseList(A.filter((a) => a.status !== "QUEUED"), false, "No decisions yet.");
+  else if (state.tab === "policies") v.innerHTML = head("Active UM policies", "Policies in force and their scope") + table([["Policy", (r) => `<b>${esc(r.policy_id)}</b><br><span class="meta">${esc(r.policy_name)}</span>`],
       ["Scope", (r) => esc([r.provider_system, r.claim_category, r.claim_subcategory, r.hcpcs_scope && "HCPCS " + r.hcpcs_scope].filter(Boolean).join(" · "))],
-      ["Reduction", (r) => (Number(r.reduction_pct) * 100).toFixed(1) + "%", "num"],
-      ["Effective", (r) => esc(String(r.effective_date).slice(0, 10))],
+      ["Reduction", (r) => (Number(r.reduction_pct) * 100).toFixed(1) + "%", "num"], ["Effective", (r) => esc(day(r.effective_date))],
       ["Approved by", (r) => esc(r.approved_by)], ["Enabled by", (r) => esc(r.enabled_by_agent) + "<br><span class='meta'>" + ts(r.enabled_at) + "</span>"],
-      ["Status", (r) => `<span class="status s-${r.policy_status}">${r.policy_status}</span>`]], d.policies);
-  } else if (state.tab === "contracts") {
-    v.innerHTML = table([["Contract", (r) => esc(r.contract_id)], ["Provider", (r) => esc(r.provider_system)], ["Service line", (r) => esc(r.service_line)],
-      ["Rate basis", (r) => esc(r.rate_basis.replace(/_/g, " "))], ["Rate", (r) => r.rate_value + "%", "num"], ["Escalator", (r) => r.escalator_pct + "%", "num"],
-      ["Term", (r) => esc(String(r.effective_date).slice(0, 10) + " → " + String(r.term_end_date).slice(0, 10))]], d.contracts);
-  } else {
-    v.innerHTML = table([["When", (r) => ts(r.event_ts)], ["Actor", (r) => esc(r.actor) + ` <span class="chip">${esc(r.actor_type)}</span>`],
-      ["Event", (r) => esc(r.tool_name)], ["Action", (r) => esc(r.action_id || "")], ["Detail", (r) => esc(r.detail || "")]], d.audit);
-  }
-  v.querySelectorAll("button[data-d]").forEach((b) => b.onclick = () => decide(b.dataset.id, b.dataset.d));
+      ["Status", (r) => `<span class="status s-${r.policy_status}">${r.policy_status}</span>`]], d.policies.filter(match));
+  else if (state.tab === "contracts") v.innerHTML = head("Provider contracts", "Network rate terms") + table([["Contract", (r) => `<b>${esc(r.contract_id)}</b>`], ["Provider", (r) => esc(r.provider_system)], ["Service line", (r) => esc(r.service_line)],
+      ["Rate basis", (r) => esc(String(r.rate_basis).replace(/_/g, " "))], ["Rate", (r) => r.rate_value + "%", "num"], ["Escalator", (r) => r.escalator_pct + "%", "num"],
+      ["Term", (r) => esc(day(r.effective_date) + " → " + day(r.term_end_date))]], d.contracts.filter(match));
+  else v.innerHTML = head("Audit log", "Every human and agent action, newest first") + table([["When", (r) => ts(r.event_ts)], ["Actor", (r) => esc(r.actor) + ` <span class="chip">${esc(r.actor_type)}</span>`],
+      ["Event", (r) => esc(r.tool_name)], ["Case", (r) => esc(r.action_id || "")], ["Detail", (r) => esc(r.detail || "")]], d.audit.filter(match));
+  v.insertAdjacentHTML("beforeend", `<div class="foot">Clarity UM · Northbridge Health Plan is an illustrative system with synthetic data. Records live in Snowflake Postgres.</div>`);
+  wire(v);
+}
+
+function wire(v) {
+  v.querySelectorAll("tr[data-sel]").forEach((r) => r.addEventListener("click", () => { state.sel = r.dataset.sel; save(); render(); }));
+  v.querySelectorAll("[data-sub]").forEach((b) => b.addEventListener("click", () => { state.sub = b.dataset.sub; save(); render(); }));
+  v.querySelectorAll("[data-goto]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); state.tab = "queue"; state.sel = a.dataset.goto; save(); render(); }));
+  v.querySelectorAll("input[id^=note-]").forEach((i) => i.addEventListener("input", () => { state.notes[i.id.slice(5)] = i.value; save(); }));
+  v.querySelectorAll("input[id^=att-]").forEach((c) => c.addEventListener("change", () => {
+    state.att[c.id.slice(4)] = c.checked; save(); v.querySelector(`button[data-d=ACCEPTED][data-id="${CSS.escape(c.id.slice(4))}"]`).disabled = !c.checked; }));
+  v.querySelectorAll("button[data-d]").forEach((b) => b.addEventListener("click", () => decide(b.dataset.id, b.dataset.d)));
 }
 
 async function decide(id, decision) {
-  const note = document.getElementById("note-" + id)?.value || "";
+  const note = state.notes[id] || document.getElementById("note-" + id)?.value || "";
   const r = await fetch(`api/actions/${encodeURIComponent(id)}/decision`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, note }) });
   const j = await r.json();
   if (!r.ok) return toast(j.error || "Failed");
+  delete state.notes[id]; delete state.att[id]; save();
   toast(decision === "ACCEPTED" ? "Accepted. The policy will be enabled by the operations agent." : "Rejected.");
   load();
 }
 
 applyTheme();
-get("api/me").then((m) => $("#me").textContent = m.user).catch(() => {});
+get("api/me").then((m) => { $("#me").textContent = m.user; $("#av").textContent = String(m.user).slice(0, 2).toUpperCase(); }).catch(() => {});
 load().catch((e) => $("#view").innerHTML = `<div class="card empty">Could not load: ${esc(e.message)}</div>`);
-setInterval(() => load().catch(() => {}), 15000);
+setInterval(() => { if (!document.activeElement || !/^(note-|q)/.test(document.activeElement.id)) load().catch(() => {}); }, 15000);
 </script>
 </body>
 </html>
