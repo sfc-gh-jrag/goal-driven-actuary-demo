@@ -287,7 +287,7 @@
     const proposed = has("slack_proposals");
     flow($("#f-goal"), [
       {k: "bot", w: "Chief of Staff Bot", t: "Reads the meeting transcript", h: ["event", "meet", "cos"], d: "Eleven lines, four leaders. It keeps only the Chief Actuary's decisions.", done: has("slack_kickoff") || proposed, active: handed},
-      {k: "bot", w: "Chief of Staff Bot", t: "Reads how MLR is defined", h: ["ask", "cos", "ec"], d: mlrDef() ? `Governed “${mlrDef().term}” from Enterprise Context: paid + IBNR over premium, 3 months to the close. Latest close ${(+mlrDef().mlr_pct).toFixed(2)}%.` : "From Enterprise Context: the Business Ontology metric and the semantic view behind it.", done: !!mlrDef() || proposed, active: handed},
+      {k: "bot", w: "Chief of Staff Bot", t: "Asks Enterprise Context how MLR is defined", h: ["act", "cos", "ec"], d: mlrDef() ? `Governed “${mlrDef().term}” from the Business Ontology, computed through its semantic view: paid + IBNR over premium, 3 months to the close. Latest close ${(+mlrDef().mlr_pct).toFixed(2)}%.` : "Looking up the Business Ontology metric and running the semantic view behind it, so the goal uses the governed number, not a typed formula.", done: !!mlrDef() || proposed, active: handed && (has("slack_kickoff") || has("mlr_reading"))},
       {k: "bot", w: "Chief of Staff Bot", t: "Coins one goal", h: null, d: "MLR 86–87%, never below the 85% floor, options priced, nothing moves without approval.", done: proposed, active: handed},
       {k: "bot", w: "Chief of Staff Bot", t: "Reaches out to the Chief Actuary for approval", h: ["ask", "cos", "ca"], d: "The goal is only a proposal until its owner confirms it.", done: proposed, active: handed, link: ["Chief Actuary's approval · Slack", url("slack_proposals")]},
       {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the goal" + (okAt("approved_goal") ? " · " + okAt("approved_goal") : ""), d: "One reply, “approve”, and the goal is hers.", done: apGoal, active: proposed, human: true, link: ["Her approval · Slack", url("approved_goal") || url("slack_proposals")]},
@@ -390,6 +390,10 @@
 
     // "Live from the team": real posts (Slack) for this part of the story, since the presenter started it
     let feed = []; try { feed = JSON.parse(F("feed").value || "[]"); } catch (e) {}
+    // the Enterprise Context read is not a Slack post, so it joins the feed from its own fact (Jeevan 2026-12-22)
+    const md = mlrDef(), mdAt = md && md.read_at ? Date.parse(md.read_at) / 1000 : 0;
+    if (mdAt) feed = [...feed, {ts: String(mdAt), kind: "bot", who: "Chief of Staff Bot · Enterprise Context",
+      text: `Read “${md.term}” from the Business Ontology and ran its semantic view: ${(+md.mlr_pct).toFixed(2)}% at the ${md.close_month} close ($${md.incurred_m}M incurred incl. $${md.ibnr_m}M IBNR on $${md.premium_m}M premium).`}].sort((a, b) => +a.ts - +b.ts);
     const ms = t => t ? t * 1000 : 0;
     const since = {"s-goal": 1, "s-live": 1, "s-dup": ms(tRes) || +ss.getItem("gdx.t.feed_resend") || 0,
                    "s-spike": ms(tFeb) || +ss.getItem("gdx.t.feb_close") || 0};
@@ -416,6 +420,8 @@
     else if (!S.agent.alive) nowSet("off", "Demo offline", "The laptop helper isn't running, so nothing will move. Start it before presenting.");
     else if (resetting()) nowSet("busy", "Resetting", "Putting the whole demo back to the start…");
     else if (!handed) nowSet("press", "Your move", "Play the meeting, then press “What happens when we become a goal-driven enterprise?”");
+    else if (!proposed && !mlrDef() && (has("mlr_reading") || has("slack_kickoff"))) nowSet("bots", "Chief of Staff Bot → Enterprise Context", "is asking how MLR is defined: the Business Ontology metric and the semantic view behind it…");
+    else if (!proposed && mlrDef()) nowSet("bots", "Chief of Staff Bot", `read the governed ${mlrDef().term} from Enterprise Context (${(+mlrDef().mlr_pct).toFixed(2)}% at the ${mlrDef().close_month} close) and is writing the goal…`);
     else if (!proposed) nowSet("bots", "Chief of Staff Bot", "is reading the meeting and writing the goal…");
     else if (!apGoal) nowSet("human", "Waiting on the Chief Actuary", "to approve the goal (via Slack)", url("slack_proposals"));
     else if (!goalsLive) nowSet("bots", "Chief Actuary approved at " + okAt("approved_goal"), "The Chief of Staff Bot is making the goal live…", url("approved_goal"));

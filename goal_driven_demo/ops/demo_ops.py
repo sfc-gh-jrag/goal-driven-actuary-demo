@@ -368,7 +368,12 @@ def goal_proposals(meeting=None):
     st = load_state("goal_proposals.json", {"posts": {}})
     meeting = meeting or spec["source_meeting"]
     out = {}
+    todo = [g for g in spec["goals"] if g["key"] not in st["posts"]]
+    if todo:  # the console shows this read as its own live step (Jeevan 2026-12-22): signal it, then hold before posting
+        set_facts(_Sf(), {"mlr_reading": (json.dumps({"started_at": datetime.now(timezone.utc).isoformat()}), None)})
     mlr = mlr_definition_logged("goal proposal")  # the goal is defined from Enterprise Context, read now, never from a hard-coded formula
+    if todo:
+        time.sleep(6)
     for g in spec["goals"]:
         if g["key"] in st["posts"]:
             out[g["key"]] = st["posts"][g["key"]]["ts"]; continue
