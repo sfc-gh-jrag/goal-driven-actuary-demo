@@ -1539,6 +1539,15 @@ def refresh_console_facts(sf, slow):
     ts = [threading.Thread(target=part, args=(fn,), daemon=True) for fn in fns]
     for t in ts:
         t.start()
+    # A person's approval shows the moment Slack has it: write it before waiting on Jira/GitHub/Plan Ops, which can each
+    # take up to 30 s (2026-12-22: a slow Jira MCP held an options approval back 22-35 s past the app's 20 s promise).
+    ts[0].join(timeout=15)
+    early = {k: v for k, v in f.items() if k.startswith(("approved_", "slack_"))}
+    if early:
+        try:
+            set_facts(sf, early)
+        except Exception as e:  # noqa: BLE001 - the full write below retries it
+            print(time.strftime("%H:%M:%S"), "facts early write:", str(e)[:200], flush=True)
     part(guard)
     for t in ts:
         t.join(timeout=30)
