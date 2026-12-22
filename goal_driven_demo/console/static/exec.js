@@ -241,7 +241,7 @@
   const SF_WHAT = [[/GD_SIM_FEB_CLOSE/, "February close: claims loaded"], [/GD_SIM_FEED_RESEND/, "Vendor file loaded"], [/GD_SIM_FAST_FORWARD/, "Three closes simulated"], [/GD_SIM_ADVANCE_DAYS/, "Month-end close"],
     [/INFUSION|SUBCATEGORY|PROVIDER_SYSTEM|LAKESIDE/, "Outpatient infusion cost"], [/DUP_LINES|DUP_BATCH|DUPLICATE/, "Duplicate check"], [/GD_QUARANTINE/, "Quarantined claims"], [/GD_OPTIONS|GD_SIM_DRAFT_OPTIONS/, "Priced options"], [/APPLY_OPTION/, "Applies the option"],
     [/REMEDIATE/, "Removes the duplicate file"], [/SCORECARD|MLR/, "MLR scorecard"], [/PMPM/, "Cost per member"], [/IBNR/, "Claims not yet reported"],
-    [/FEED_ARRIVALS|INBOX/, "Claims feed"], [/SLA/, "Data SLA check"], [/OPS_PIPELINE|OPS_MIRROR|RECOMMENDED_ACTIONS/, "UM policy status"], [/GD_CLAIMS/, "Claims"]];
+    [/FEED_ARRIVALS|INBOX/, "Claims feed"], [/SLA/, "Data SLA check"], [/OPS_PIPELINE|OPS_MIRROR|RECOMMENDED_ACTIONS/, "UM policy status"], [/CONTRACT_TERMS/, "Provider contract terms"], [/PLAN_ASSUMPTIONS/, "Pricing assumptions"], [/GD_CLAIMS/, "Claims"]];
   const sfLabel = q => { const u = (q.sql || "").toUpperCase(), w = (SF_WHAT.find(([re]) => re.test(u)) || [0, q.type === "CALL" ? "Procedure" : "Query"])[1];
     return w + (q.status && q.status !== "SUCCESS" ? " · " + q.status.toLowerCase() : q.type === "SELECT" ? ` · ${q.rows} row${q.rows === 1 ? "" : "s"}` : ""); };
   function sfLinks(scr, mlr) {
@@ -374,7 +374,7 @@
           : inBand ? "Back in the band as the savings came in." : "Still above the band: the policy's savings have not shown up yet."},
     ]);
     if (febDone) mlrSet("spike", mlr);
-    chip("#s-spike", 0, url("slack_options_decision")); chip("#s-spike", 1, url("plan_ops_url")); chip("#s-spike", 3, url("monitoring"));
+    chip("#s-spike", 0, url("slack_options_decision")); chip("#s-spike", 1, act ? url("plan_ops_url") : null); chip("#s-spike", 3, url("monitoring"));   // the app address always exists: show it once OPT-1 is filed with the UM team
     ["#s-goal", "#s-dup", "#s-spike"].forEach(scr => sfLinks(scr, mlr));
     hotChip("#s-spike", !optDec ? -1 : !act ? 0 : !accepted ? 1 : !monitored ? -1 : 3);
     $("#b-spike").disabled = !S.gates.feb_close || running("feb_close") || !p1Done;
