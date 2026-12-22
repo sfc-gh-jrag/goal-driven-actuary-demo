@@ -1444,18 +1444,19 @@ def snowflake_queries(sf, f, after, before=None):
         _SF_SESSION = sf.q("SELECT CURRENT_SESSION() s")[0]["S"]
     # A bot's SQL comes from a short CLI session with a few statements; our pollers run hundreds in a few long sessions.
     rows = sf.q("SELECT * FROM (SELECT query_id, query_text, query_type, rows_produced, total_elapsed_time ms, execution_status st, "
-                "start_time, COUNT(*) OVER (PARTITION BY session_id) per_session "
+                "start_time, DATE_PART(epoch_second, start_time) ts, COUNT(*) OVER (PARTITION BY session_id) per_session, user_name "
                 "FROM TABLE(GOAL_DRIVEN_DEMO.INFORMATION_SCHEMA.QUERY_HISTORY_BY_WAREHOUSE("
                 "WAREHOUSE_NAME => 'GOAL_DRIVEN_DEMO_WH', END_TIME_RANGE_START => %s::TIMESTAMP_LTZ, "
                 "END_TIME_RANGE_END => COALESCE(%s::TIMESTAMP_LTZ, CURRENT_TIMESTAMP()), RESULT_LIMIT => 10000)) "
-                "WHERE user_name = CURRENT_USER() AND session_id <> %s AND query_text NOT ILIKE 'SELECT 1%%' "
+                "WHERE (user_name = CURRENT_USER() OR (user_name LIKE 'SNOWFLAKE$APPLICATION_SERVICE%%' AND query_text ILIKE 'CALL %%GD_SIM_%%')) "
+                "AND session_id <> %s AND query_text NOT ILIKE 'SELECT 1%%' "
                 "AND query_type IN ('SELECT','CALL','INSERT','UPDATE','MERGE','DELETE','CREATE_TABLE_AS_SELECT')) "
                 "WHERE per_session <= 12 OR query_type = 'CALL' ORDER BY start_time DESC", (after, before, _SF_SESSION))
     rows = [r for r in rows if not any(k in (r["QUERY_TEXT"] or "").upper() for k in _SF_SKIP)][:15]
     url = lambda r: f"{SNOWSIGHT}/#/compute/history/queries/{r['QUERY_ID']}/detail"
     n = lambda r: int(r["ROWS_PRODUCED"] or 0)
     f["sf_queries"] = (json.dumps([{"id": r["QUERY_ID"], "sql": " ".join((r["QUERY_TEXT"] or "").split())[:160], "type": r["QUERY_TYPE"],
-                                    "rows": n(r), "ms": int(r["MS"] or 0), "status": r["ST"], "at": str(r["START_TIME"]), "url": url(r)}
+                                    "rows": n(r), "ms": int(r["MS"] or 0), "status": r["ST"], "at": str(r["START_TIME"]), "ts": int(r["TS"] or 0), "url": url(r)}
                                    for r in rows]), None)
     last = rows[0] if rows else None
     f["sf_last"] = ((" ".join(last["QUERY_TEXT"].split())[:80] if last else ""), url(last) if last else None)

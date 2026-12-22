@@ -175,7 +175,7 @@
     st.querySelector('.ln[data-id="cos"]').classList.toggle("self", self);   // working on its own: no bot, person or system involved
     const it = items[firstOpen], all = firstOpen < 0;
     const touchesSf = it && it.active && JSON.stringify([it.h, it.actor]).includes('"snow"');
-    const q = touchesSf ? sfQueries()[0] : null;
+    const q = touchesSf && it._tm ? sfQueries(it._tm.s)[0] : null;   // only a query from this step
     const link = (it && it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "")
       + (q ? `<a class="sfq" href="${q.url}" target="_blank" rel="noopener" title="${esc(q.sql)}">Query in Snowflake · ${sfLabel(q)} ↗</a>` : "");
     card.querySelector(".lcap").innerHTML = all ? `<b>All steps done.</b>` : !it.active ? `<span class="lmut">Next:</span> <b>${it.w}</b> · ${it.t}`
@@ -212,6 +212,7 @@
     // state: done | live (bots working) | wait (waiting on a person) | todo
     let firstOpen = items.findIndex(it => !it.done);
     tmTrack(ol, items, firstOpen);
+    if (items[0] && items[0]._tm) SCR_T0[ol.id] = items[0]._tm.s;
     ol.innerHTML = items.map((it, i) => {
       const st = it.done ? "done" : (i === firstOpen && it.active ? (it.human ? "live wait" : "live") : "");
       const link = it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "";
@@ -232,8 +233,11 @@
     else { a.removeAttribute("href"); a.classList.add("nyet"); a.setAttribute("aria-disabled", "true"); a.title = "Not yet: appears once it really happens"; }
   };
   // The bots' Snowflake queries this run, newest first (console agent: query history, our own polling left out).
-  const sfQueries = () => { try { return JSON.parse(F("sf_queries").value || "[]"); } catch (e) { return []; } };
-  const SF_WHAT = [[/DUP_LINES|DUP_BATCH|DUPLICATE/, "Duplicate check"], [/GD_QUARANTINE/, "Quarantined claims"], [/GD_OPTIONS|GD_SIM_DRAFT_OPTIONS/, "Priced options"], [/APPLY_OPTION/, "Applies the option"],
+  const sfQueries = since => { let a = []; try { a = JSON.parse(F("sf_queries").value || "[]"); } catch (e) {}
+    return since ? a.filter(q => q.ts && q.ts * 1000 >= since - 5000) : a; };
+  const SCR_T0 = {};   // when each screen's first step started (per-step timer), so its links show only its own queries
+  const SF_WHAT = [[/GD_SIM_FEB_CLOSE/, "February close: claims loaded"], [/GD_SIM_FEED_RESEND/, "Vendor file loaded"], [/GD_SIM_FAST_FORWARD/, "Three closes simulated"], [/GD_SIM_ADVANCE_DAYS/, "Month-end close"],
+    [/INFUSION|SUBCATEGORY|PROVIDER_SYSTEM|LAKESIDE/, "Outpatient infusion cost"], [/DUP_LINES|DUP_BATCH|DUPLICATE/, "Duplicate check"], [/GD_QUARANTINE/, "Quarantined claims"], [/GD_OPTIONS|GD_SIM_DRAFT_OPTIONS/, "Priced options"], [/APPLY_OPTION/, "Applies the option"],
     [/REMEDIATE/, "Removes the duplicate file"], [/SCORECARD|MLR/, "MLR scorecard"], [/PMPM/, "Cost per member"], [/IBNR/, "Claims not yet reported"],
     [/FEED_ARRIVALS|INBOX/, "Claims feed"], [/SLA/, "Data SLA check"], [/OPS_PIPELINE|OPS_MIRROR|RECOMMENDED_ACTIONS/, "UM policy status"], [/GD_CLAIMS/, "Claims"]];
   const sfLabel = q => { const u = (q.sql || "").toUpperCase(), w = (SF_WHAT.find(([re]) => re.test(u)) || [0, q.type === "CALL" ? "Procedure" : "Query"])[1];
@@ -241,12 +245,12 @@
   function sfLinks(scr, mlr) {
     const box = $(scr + " .chips"); if (!box) return;
     // redraw only when a link really changes: replacing them every refresh replayed their fade-in, so they blinked
-    const qs0 = sfQueries()[0], sig = [url("sf_mlr"), mlr != null ? (+mlr).toFixed(1) : "", qs0 && qs0.id].join("|");
+    const since = SCR_T0[scr.replace("#s-", "f-")], qs0 = since ? sfQueries(since)[0] : null, sig = [url("sf_mlr"), mlr != null ? (+mlr).toFixed(1) : "", qs0 && qs0.id].join("|");
     if (box.dataset.sfsig === sig) return;
     box.dataset.sfsig = sig;
     box.querySelectorAll("a.sfx").forEach(a => a.remove());
     const fixed = box.querySelector("a .i-sf") && box.querySelector("a .i-sf").closest("a:not(.sfx)"); if (fixed) fixed.style.display = "none";   // the old "Snowflake ·" home link (kept in place: chip() counts by position)
-    const qs = sfQueries(), add = (href, txt, tip) => box.insertAdjacentHTML("beforeend",
+    const qs = qs0 ? [qs0] : [], add = (href, txt, tip) => box.insertAdjacentHTML("beforeend",
       `<a class="sfx" href="${href}" target="_blank" rel="noopener" title="${esc(tip)}"><i class="i-sf"><img src="/static/snowflake.png" alt=""></i>${txt}</a>`);
     if (url("sf_mlr")) add(url("sf_mlr"), `MLR${mlr != null ? " " + (+mlr).toFixed(1) + "%" : ""} · the query in Snowflake`, "Opens the MLR query the bots ran, with its result");
     if (qs[0]) add(qs[0].url, `Latest query · ${sfLabel(qs[0])}`, qs[0].sql);
