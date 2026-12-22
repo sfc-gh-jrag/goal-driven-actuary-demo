@@ -484,10 +484,9 @@
     // real progress from the reset itself (fact reset_progress); timed estimate only until the first report arrives
     let prog = null; try { prog = JSON.parse(F("reset_progress").value || "null"); } catch (e) {}
     const ROWS = [["quiesce"], ["sim"], ["ops", "slack"], ["jira", "v1.2", "drive", "tasks"], ["goals", "watcher", "console", "brains"], ["verify"]];
-    // a finished report from the previous reset is stale while this one is still pending or running
-    const live = S && S.commands.find(c => c.CMD === "reset" && ["PENDING", "RUNNING"].includes(c.STATUS));
-    if (prog && prog.verify && live) prog = null;
-    // only this reset's own report counts: an older, all-green report must not show while this one runs (2026-12-21)
+    // only this reset's own report counts: an older, all-green report must not show while this one runs (2026-12-21).
+    // (A "has verify while running = stale" guard used to sit here; it also wiped THIS reset's rows the moment its
+    // verify step started, so the screen looked like the reset restarted at ~30 s. Removed 2026-12-22.)
     if (prog && (!prog._at || Date.parse(prog._at) < resetAt - 15000)) prog = null;
     if (prog && Object.keys(prog).length) {
       const RANK = {"": 0, on: 1, ok: 2, err: 2}, key = "gdx.rsmax." + resetId, best = JSON.parse(ss.getItem(key) || "{}");
