@@ -294,7 +294,10 @@
       {k: "bot", w: "Chief of Staff Bot", t: "Makes the goal live", h: ["act", "cos", "snow"], d: "Logs it as an owned goal and starts watching MLR.", done: goalsLive, active: apGoal},
     ]);
     $("#goalcard").hidden = !proposed;
-    $("#goalst").textContent = goalsLive ? "Live · owned by the Chief of Staff Bot" : "Waiting for the Chief Actuary's approval";
+    // three states, same facts as the top status line: waiting -> approved (going live) -> live
+    $("#goalst").textContent = goalsLive ? "Live · owned by the Chief of Staff Bot"
+      : apGoal ? "Approved by the Chief Actuary" + (okAt("approved_goal") ? " at " + okAt("approved_goal") : "") + " · going live…"
+      : "Waiting for the Chief Actuary's approval";
     $("#goalst").classList.toggle("live", goalsLive);
     $("#h-goal").textContent = !handed ? "Start from the meeting screen." : !proposed ? "The Chief of Staff Bot is reading the meeting…" : !apGoal ? "Waiting on the Chief Actuary's approval." : !goalsLive ? "Approved. The Chief of Staff Bot is making the goal live…" : "The goal is live.";
     $("#b-goal").hidden = !goalsLive;
