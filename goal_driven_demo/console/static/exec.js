@@ -99,6 +99,8 @@
   const F = k => (S && S.facts[k]) || {};
   const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const url = k => F(k).url;
+  // the Chief of Staff Bot's real read of the governed MLR (Business Ontology node + its semantic view), written by demo_ops.py
+  const mlrDef = () => { try { return JSON.parse(F("mlr_definition").value || "null"); } catch (e) { return null; } };
   const has = k => !!(S && S.facts[k]);
   const ev = t => S && S.events.some(e => e.EVENT_TYPE === t);
   const stepDone = (part, key) => { const p = S && S.parts[part]; const s = p && p.steps.find(x => x.key === key); return !!(s && s.state === "done"); };
@@ -109,10 +111,10 @@
     dq: ["Data Quality Bot", "Data trust", "bot"], trend: ["Trend Analyst Bot", "Cost drivers", "bot"], res: ["Reserving Bot", "Prices options", "bot"],
     fin: ["FinOps Bot", "Compute cost", "bot"], fix: ["Fix-it Bot", "Code fixes", "bot"],
     ca: ["Chief Actuary", "Owns the goal", "human"], ds: ["Data Steward", "Owns claims data", "human"], co: ["Code owner", "Reviews code", "human"], um: ["UM Director", "Owns UM policy", "human"],
-    meet: ["Meeting transcript", "Q1 MA Pricing Review", "sys"], snow: ["Snowflake", "Claims data · MLR", "sys"], jira: ["Jira", "Incidents", "sys"], gh: ["GitHub", "Code · release", "sys"], umapp: ["UM application", "Policies", "sys"]};
+    meet: ["Meeting transcript", "Q1 MA Pricing Review", "sys"], ec: ["Enterprise Context", "Business Ontology · Semantic Views", "sys"], snow: ["Snowflake", "Claims data · MLR", "sys"], jira: ["Jira", "Incidents", "sys"], gh: ["GitHub", "Code · release", "sys"], umapp: ["UM application", "Policies", "sys"]};
   const LP = {ca: [27, 14], ds: [46, 14], co: [65, 14], um: [84, 14], cos: [55, 39],
-    dq: [23, 63], trend: [39, 63], res: [55, 63], fin: [71, 63], fix: [87, 63], meet: [22, 88], snow: [38, 88], jira: [54, 88], gh: [70, 88], umapp: [86, 88]};
-  const LSYS = {meet: ["▤", "#5b6b80"], snow: ['<img src="/static/snowflake.png" alt="">', "#fff"], jira: ["J", "#1868db"], gh: ["G", "#24292f"], umapp: ["UM", "#7a4bd0"]};
+    dq: [23, 63], trend: [39, 63], res: [55, 63], fin: [71, 63], fix: [87, 63], meet: [14, 88], ec: [29, 88], snow: [44, 88], jira: [58, 88], gh: [72, 88], umapp: [86, 88]};
+  const LSYS = {meet: ["▤", "#5b6b80"], ec: ["◈", "#0d7c86"], snow: ['<img src="/static/snowflake.png" alt="">', "#fff"], jira: ["J", "#1868db"], gh: ["G", "#24292f"], umapp: ["UM", "#7a4bd0"]};
   const LK = {brief: "var(--lbrief)", reply: "var(--lbrief)", ask: "var(--lhuman)", ok: "var(--lhuman)", act: "var(--lact)", event: "var(--levent)"};
   let _pbN = 0;
   const botFace = () => { const n = ++_pbN;   // unique gradient/clip ids per face: a repeated id makes faces borrow another's
@@ -283,6 +285,7 @@
     const proposed = has("slack_proposals");
     flow($("#f-goal"), [
       {k: "bot", w: "Chief of Staff Bot", t: "Reads the meeting transcript", h: ["event", "meet", "cos"], d: "Eleven lines, four leaders. It keeps only the Chief Actuary's decisions.", done: has("slack_kickoff") || proposed, active: handed},
+      {k: "bot", w: "Chief of Staff Bot", t: "Reads how MLR is defined", h: ["ask", "cos", "ec"], d: mlrDef() ? `Governed “${mlrDef().term}” from Enterprise Context: paid + IBNR over premium, 3 months to the close. Latest close ${(+mlrDef().mlr_pct).toFixed(2)}%.` : "From Enterprise Context: the Business Ontology metric and the semantic view behind it.", done: !!mlrDef() || proposed, active: handed},
       {k: "bot", w: "Chief of Staff Bot", t: "Coins one goal", h: null, d: "MLR 86–87%, never below the 85% floor, options priced, nothing moves without approval.", done: proposed, active: handed},
       {k: "bot", w: "Chief of Staff Bot", t: "Reaches out to the Chief Actuary for approval", h: ["ask", "cos", "ca"], d: "The goal is only a proposal until its owner confirms it.", done: proposed, active: handed, link: ["Chief Actuary's approval · Slack", url("slack_proposals")]},
       {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the goal" + (okAt("approved_goal") ? " · " + okAt("approved_goal") : ""), d: "One reply, “approve”, and the goal is hers.", done: apGoal, active: proposed, human: true, link: ["Her approval · Slack", url("approved_goal") || url("slack_proposals")]},

@@ -17,6 +17,7 @@
   demo_ops.py say <channel> <thread_ts|-> <text>   Post as the Slack app, only in the three demo channels
                                       (for bot turns started from a task, which have no Slack tool)
   scene 0, goals only after approval (v1.3):
+  demo_ops.py mlr-definition                     CoS: the governed MLR from Enterprise Context (Business Ontology node + semantic view), live
   demo_ops.py goal-proposals [meeting]          CoS, after [Kickoff]: one [Goal proposal] post per goal in #demo-gd-chief-actuary
   demo_ops.py goal-spec <G> <who> <reply_ts> [adjust text]   CoS, after approve/adjust: the exact goal_manage create args
   demo_ops.py goal-ack <G> <approve|adjust|reject> <reply_ts> [goal_id] [who]   CoS: record + thread ack
@@ -367,22 +368,70 @@ def goal_proposals(meeting=None):
     st = load_state("goal_proposals.json", {"posts": {}})
     meeting = meeting or spec["source_meeting"]
     out = {}
+    mlr = mlr_definition_logged("goal proposal")  # the goal is defined from Enterprise Context, read now, never from a hard-coded formula
     for g in spec["goals"]:
         if g["key"] in st["posts"]:
             out[g["key"]] = st["posts"][g["key"]]["ts"]; continue
         # Slack style guide (Jeevan 2026-12-18): business point first, traced to the notes line, one ask, signed by role.
         # The text must still start with PROPOSAL_TAG: the watcher keys on it.
-        text = (f"{PROPOSAL_TAG} {g['key']}: *{g['headline']}*\n{g['slack']}\n"
+        text = (f"{PROPOSAL_TAG} {g['key']}: *{g['headline']}*\n{g['slack']}\n{mlr_definition_slack(mlr)}\n"
                 "Nothing is watching this yet; it starts the moment you approve it here.\n"
                 "<@U06SVUSNE72> *Reply approve, adjust <change> or hold.* \u2014 Chief of Staff")
         r = slack("chat.postMessage", channel=APPROVALS_CH, text=text)
         if not r.get("ok"):
             raise SystemExit(f"post {g['key']}: {r.get('error')}")
-        st["posts"][g["key"]] = {"ts": r["ts"], "status": "PROPOSED", "meeting": meeting,
+        st["posts"][g["key"]] = {"ts": r["ts"], "status": "PROPOSED", "meeting": meeting, "mlr_definition": mlr,
                                  "posted_at": datetime.now(timezone.utc).isoformat()}
         out[g["key"]] = r["ts"]
     save_state("goal_proposals.json", st)
-    print(json.dumps({"channel": APPROVALS_CH, "proposals": out, "goals_now": len(demo_goals())}))
+    print(json.dumps({"channel": APPROVALS_CH, "proposals": out, "goals_now": len(demo_goals()),
+                      "mlr_definition_from": f"{MLR_TERM} -> {MLR_SV}", "mlr_pct": mlr["mlr_pct"]}))
+    return 0
+
+
+MLR_TERM = "Finance and Actuarial.Rolling 3-Month MLR"   # Business Ontology node (termId 116324238661)
+MLR_SV = "GOAL_DRIVEN_DEMO.CORE.GD_SV_MLR"                # semantic view bound to it (metric MLR.ROLLING_3M_MLR_PCT)
+
+
+def mlr_definition():
+    """The MLR definition read live from Enterprise Context: the governed Business Ontology node, the semantic view metric
+    it is bound to, and the latest close computed through that semantic view. Raises if either is unreachable: the goal
+    must never be defined from a hard-coded formula."""
+    t = json.loads(val(f"SELECT SYSTEM$GET_ONTOLOGY_TERM('{MLR_TERM}')"))
+    if t.get("error") or t.get("status") != "ACTIVE":
+        raise SystemExit(f"Business Ontology node {MLR_TERM!r} not ACTIVE: {str(t)[:200]}")
+    rows = sq(f"SELECT * FROM SEMANTIC_VIEW({MLR_SV} DIMENSIONS mlr.service_month "
+              "METRICS mlr.rolling_3m_mlr_pct, mlr.incurred_claims, mlr.earned_premium, mlr.ibnr_reserve) ORDER BY 1 DESC LIMIT 3")
+    if not rows:
+        raise SystemExit(f"semantic view {MLR_SV} returned no rows")
+    cur = rows[0]
+    months = sorted(r["SERVICE_MONTH"][:7] for r in rows)
+    inc, prem, ibnr = (sum(float(r[k]) for r in rows) for k in ("INCURRED_CLAIMS", "EARNED_PREMIUM", "IBNR_RESERVE"))
+    return {"term": t["name"], "domain": "Finance and Actuarial", "termId": t.get("termId"),
+            "description": t.get("description"), "formula": t.get("formula"), "semantic_view": MLR_SV,
+            "metric": "MLR.ROLLING_3M_MLR_PCT", "close_month": cur["SERVICE_MONTH"][:7],
+            "mlr_pct": round(float(cur["ROLLING_3M_MLR_PCT"]), 2), "window": f"{months[0]} to {months[-1]}",
+            "incurred_m": round(inc / 1e6, 2), "ibnr_m": round(ibnr / 1e6, 2), "premium_m": round(prem / 1e6, 2)}
+
+
+def mlr_definition_logged(used_for):
+    """mlr_definition() plus a console fact proving the read happened (key mlr_definition, cleared at each reset)."""
+    d = mlr_definition()
+    d["used_for"], d["read_at"] = used_for, datetime.now(timezone.utc).isoformat()
+    set_facts(_Sf(), {"mlr_definition": (json.dumps(d), None)})
+    return d
+
+
+def mlr_definition_slack(d):
+    """Plain-language calculation line for the Chief Actuary (Slack style: no SQL, IDs or object names)."""
+    return (f"_How MLR is measured:_ the governed *{d['term']}* from Enterprise Context (Business Ontology, backed by a "
+            f"semantic view): claims paid to date plus IBNR, over earned premium, for the 3 months ending at the close. "
+            f"Latest close {d['close_month']}: *{d['mlr_pct']:.2f}%* (${d['incurred_m']:.2f}M incurred, of which "
+            f"${d['ibnr_m']:.2f}M IBNR, on ${d['premium_m']:.2f}M premium, {d['window']}).")
+
+
+def mlr_definition_cmd():
+    print(json.dumps(mlr_definition_logged("chief of staff read"), indent=1))
     return 0
 
 
@@ -398,14 +447,18 @@ def goal_spec(key, who, reply_ts, adjust=None):
     st = load_state("goal_proposals.json", {"posts": {}})["posts"].get(key, {})
     at = datetime.fromtimestamp(float(reply_ts), timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ") if reply_ts else "?"
     target = g["target"] + (f". Owner adjustment: {adjust}" if adjust else "")
+    d = mlr_definition_logged("goal definition")
+    mdef = (f"MLR definition (Enterprise Context): Business Ontology metric '{MLR_TERM}' (termId {d['termId']}), "
+            f"bound to semantic view {MLR_SV} metric {d['metric']}. Formula: {d['formula']}. At definition the "
+            f"{d['close_month']} close read {d['mlr_pct']:.2f}%.")
     approval = (f"Approved by {who} in #demo-gd-chief-actuary (reply ts {reply_ts}, {at}) on [Goal proposal] "
                 f"{st.get('ts', '?')}; source meeting: {st.get('meeting', 'Q1 MA Pricing Review')}.")
     print(json.dumps({
         "action": "create", "type": "maintain", "title": g["title"], "cadence": g["cadence"],
         "intent": f"{g['owner']} goal from the {st.get('meeting', 'Q1 MA Pricing Review')}: {target}. {approval}",
-        "criteria": f"Target: {target}. Guardrails: {g['guardrails']}. Owner: {g['owner']}. Bots: {g['bots']}. {approval}",
+        "criteria": f"Target: {target}. {mdef} Guardrails: {g['guardrails']}. Owner: {g['owner']}. Bots: {g['bots']}. {approval}",
         "strategy": ("Read GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT (snow sql -c hcls_demo, warehouse GOAL_DRIVEN_DEMO_WH) "
-                     "for this goal's metric only (ord 1 MLR; outpatient PMPM may be cited as a driver, never as a goal status) and report the outcome (baseline / unchanged / changed / attention / achieved) "
+                     "for this goal's metric only (ord 1 MLR, which must equal the governed metric in " + MLR_SV + "; outpatient PMPM may be cited as a driver, never as a goal status) and report the outcome (baseline / unchanged / changed / attention / achieved) "
                      "with the values. Do not post in Slack and do not create tasks from a goal check: the Chief of Staff's "
                      "fingerprint heartbeat runs the plan (skill gd-goal-steward). Respect the guardrails above."),
     }, indent=1))
@@ -1229,7 +1282,8 @@ def ack_option(thread_ts, opt):
     o = r[0]
     text = (f"Approved: {o['NAME'].lower()} ({o['OPTION_ID']}). It takes {abs(float(o['MLR_IMPACT_PTS'])):.2f} MLR points off, about "
             f"${float(o['ANNUAL_SAVINGS_USD']) / 1e6:.1f}M a year, and MLR lands at {float(o['LANDING_MLR_FORWARD']):.2f}%, back in the "
-            "86-87% band. We are handing it to the UM team now; nothing changes until the UM Director accepts it. \u2014 Chief of Staff")
+            "86-87% band. We are handing it to the UM team now; nothing changes until the UM Director accepts it.\n"
+            + mlr_definition_slack(mlr_definition_logged("options approval")) + " \u2014 Chief of Staff")
     return say(APPROVALS_CH, thread_ts, text)
 
 
@@ -1271,6 +1325,8 @@ def decision(kind, text):
                 print(json.dumps({"ok": True, "posted": False, "existing_ts": m["ts"],
                                   "note": f"a {kind} [Decision] is already posted since the last reset; not posting another"}))
                 return 0
+        if kind == "options" and "How MLR is measured" not in text:  # the Chief Actuary always sees the governed calculation
+            text = text.rstrip() + "\n" + mlr_definition_slack(mlr_definition_logged("options decision"))
         r = slack("chat.postMessage", channel=ch, text=text)
         print(json.dumps({"ok": r.get("ok"), "posted": bool(r.get("ok")), "ts": r.get("ts"), "error": r.get("error")}))
         return 0 if r.get("ok") else 1
@@ -2131,6 +2187,8 @@ if __name__ == "__main__":
         sys.exit(release(sys.argv[2]))
     if cmd == "replay":
         sys.exit(replay())
+    if cmd == "mlr-definition":
+        sys.exit(mlr_definition_cmd())
     if cmd == "goal-proposals":
         sys.exit(goal_proposals(" ".join(sys.argv[2:]) or None))
     if cmd == "goal-spec":
