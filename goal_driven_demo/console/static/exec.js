@@ -233,13 +233,17 @@
   };
   // The bots' Snowflake queries this run, newest first (console agent: query history, our own polling left out).
   const sfQueries = () => { try { return JSON.parse(F("sf_queries").value || "[]"); } catch (e) { return []; } };
-  const SF_WHAT = [[/GD_QUARANTINE/, "Quarantined claims"], [/GD_OPTIONS|GD_SIM_DRAFT_OPTIONS/, "Priced options"], [/APPLY_OPTION/, "Applies the option"],
+  const SF_WHAT = [[/DUP_LINES|DUP_BATCH|DUPLICATE/, "Duplicate check"], [/GD_QUARANTINE/, "Quarantined claims"], [/GD_OPTIONS|GD_SIM_DRAFT_OPTIONS/, "Priced options"], [/APPLY_OPTION/, "Applies the option"],
     [/REMEDIATE/, "Removes the duplicate file"], [/SCORECARD|MLR/, "MLR scorecard"], [/PMPM/, "Cost per member"], [/IBNR/, "Claims not yet reported"],
     [/FEED_ARRIVALS|INBOX/, "Claims feed"], [/SLA/, "Data SLA check"], [/OPS_PIPELINE|OPS_MIRROR|RECOMMENDED_ACTIONS/, "UM policy status"], [/GD_CLAIMS/, "Claims"]];
   const sfLabel = q => { const u = (q.sql || "").toUpperCase(), w = (SF_WHAT.find(([re]) => re.test(u)) || [0, q.type === "CALL" ? "Procedure" : "Query"])[1];
     return w + (q.status && q.status !== "SUCCESS" ? " · " + q.status.toLowerCase() : q.type === "SELECT" ? ` · ${q.rows} row${q.rows === 1 ? "" : "s"}` : ""); };
   function sfLinks(scr, mlr) {
     const box = $(scr + " .chips"); if (!box) return;
+    // redraw only when a link really changes: replacing them every refresh replayed their fade-in, so they blinked
+    const qs0 = sfQueries()[0], sig = [url("sf_mlr"), mlr != null ? (+mlr).toFixed(1) : "", qs0 && qs0.id].join("|");
+    if (box.dataset.sfsig === sig) return;
+    box.dataset.sfsig = sig;
     box.querySelectorAll("a.sfx").forEach(a => a.remove());
     const fixed = box.querySelector("a .i-sf") && box.querySelector("a .i-sf").closest("a:not(.sfx)"); if (fixed) fixed.style.display = "none";   // the old "Snowflake ·" home link (kept in place: chip() counts by position)
     const qs = sfQueries(), add = (href, txt, tip) => box.insertAdjacentHTML("beforeend",
