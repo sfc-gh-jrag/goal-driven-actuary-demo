@@ -33,7 +33,7 @@ Secrets are read at call time and never printed.
 """
 import json
 import re
-import threading, os, subprocess, sys, time, tomllib, urllib.parse, urllib.request
+import threading, os, shutil, subprocess, sys, time, tomllib, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +46,8 @@ CONN = os.environ.get("CONN", "hcls_demo")
 APP = "https://fhb4ovyg-sfsenorthamerica-hcls-demo.snowflakecomputing.app"
 SNOWBOTS = os.environ.get("SNOWBOTS_URL", "http://localhost:8787")
 STATE = os.path.join(HERE, "..", ".demo_state")
+BOTS_HOME = os.path.expanduser("~/.snowflake/bots/bots")
+GOLDEN_NOTES = os.path.expanduser("~/.snowflake/bots/gd_notes_golden")  # known-good notes per demo bot, restored at each reset
 
 # One channel per person the Chief of Staff works with, plus its own for general updates (Jeevan 2026-12-21).
 CA_CH, DS_CH, CO_CH, COS_CH = "C0CUPHCPC0H", "C0D02285QHW", "C0D02284X7A", "C0CURBWSFQC"
@@ -616,6 +618,22 @@ def reset(execute):
         # Fresh start for every GD_ bot chat that carries context (the UI's "Fresh start" = /chats/reset-brain-session):
         # peer chats are reused run after run and grew past 150K tokens, which slows every turn (Jeevan 2026-12-21).
         step("11. Fresh start for the demo bots' conversations")
+        # Notes outlive a fresh start: a bot's note from one run ("wrote GD_OPTIONS by hand", 2026-12-22) steered the next.
+        # Put every demo bot's notes back to the known-good copy, and drop notes a run added. Update the copy with any
+        # deliberate rule change: GOLDEN_NOTES/<bot>/<note>.md.
+        if execute and os.path.isdir(GOLDEN_NOTES):
+            n_put = n_drop = 0
+            for b in GD_BOTS:
+                src, dst = os.path.join(GOLDEN_NOTES, b), os.path.join(BOTS_HOME, b, "notes")
+                if not os.path.isdir(src) or not os.path.isdir(dst):
+                    continue
+                keep = set(os.listdir(src))
+                for fn in os.listdir(dst):
+                    if fn.endswith(".md") and fn not in keep:
+                        os.remove(os.path.join(dst, fn)); n_drop += 1
+                for fn in keep:
+                    shutil.copy2(os.path.join(src, fn), os.path.join(dst, fn)); n_put += 1
+            print(f"   notes: {n_put} restored from the known-good copy, {n_drop} run notes removed")
         with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=30) as r:
             ss = [x for x in json.load(r)["sessions"] if x.get("personaId") in GD_BOTS and x.get("chatUri") and (x.get("projectionTokens") or 0) > 0]
         chats = sorted({x["chatUri"] for x in ss})
@@ -1745,17 +1763,22 @@ def console_wakes(sf, f):
     # Fix-it safety net: the Chief of Staff Bot briefs the Fix-it Bot itself after the cleanup. Only if it has not done so
     # 4 min after the remediation (no Fix-it conversation since then) does the agent start one, so Part 1 never stalls.
     # (2026-12-20: at 20 s this fired before the Chief of Staff Bot's own brief, so the PR came from automation.)
+    # 4-15 min after this run's cleanup only: later it is a finished run's leftover, and starting Fix-it then raced the next
+    # reset (2026-12-22 05:31: a PR built on the old main, which the reset then rewrote, so it could not merge).
     rem_age = sf.q(f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) s FROM {CORE}.GD_SIM_EVENTS "
                    "WHERE event_type = 'REMEDIATE_BATCH'")[0]["S"]
     briefed = False
-    if rem_age is not None and 240 < rem_age < 3600 and not get("pr")[1] and "fixit" not in st["fired"]:
+    if rem_age is not None and 240 < rem_age < 900 and not get("pr")[1] and "fixit" not in st["fired"]:
         try:
             with urllib.request.urlopen(SNOWBOTS + "/sessions?botId=gd-fixit-engineer", timeout=10) as r:
+                # briefed AND still at it: a Fix-it conversation since the remediation, active in the last 90 s. A brief that
+                # ended without a PR (2026-12-22: it wrote a proposal instead) counts as not briefed, so the net still fires.
                 briefed = any(x.get("personaId") == "gd-fixit-engineer" and x["createdAt"] / 1000 > time.time() - rem_age
+                              and time.time() - (x.get("lastAt") or x["createdAt"]) / 1000 < 90
                               for x in json.load(r)["sessions"])
         except Exception:
             pass
-    if rem_age is not None and 240 < rem_age < 3600 and not briefed and not get("pr")[1] and "fixit" not in st["fired"]:
+    if rem_age is not None and 240 < rem_age < 900 and not briefed and not get("pr")[1] and "fixit" not in st["fired"]:
         key = (get("jira")[0] or "").split(" ")[0]
         # only tasks for THIS run's Jira key count; an old run's open task (e.g. COCD-15) is never restarted
         fx = [t for t in tasks() if t.get("personaId") == "gd-fixit-engineer" and t.get("status") == "open"
