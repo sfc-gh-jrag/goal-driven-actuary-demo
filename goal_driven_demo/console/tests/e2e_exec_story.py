@@ -168,6 +168,8 @@ try:
         rd = os.environ.get("GD_RECORD_DIR")  # optional: record the console as video (walkthrough)
         vp = {"width": 1920, "height": 1080} if rd else {"width": 1440, "height": 900}
         ctx = br.new_context(viewport=vp, extra_http_headers={"Authorization": f'Snowflake Token="{T}"'}, **({"record_video_dir": rd, "record_video_size": vp} if rd else {}))
+        if os.environ.get("GD_RECORD_THEME"):  # e.g. dark, for the walkthrough recording
+            ctx.add_init_script(f"localStorage.setItem('gdx.theme', '{os.environ['GD_RECORD_THEME']}')")
         pg = ctx.new_page()
         pg.on("dialog", lambda dlg: dlg.accept())
         pg.goto(B + "/"); pg.wait_for_selector("#trn li", state="attached", timeout=180000)
