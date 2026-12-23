@@ -1331,6 +1331,14 @@ def decision(kind, text):
                 print(json.dumps({"ok": True, "posted": False, "existing_ts": m["ts"],
                                   "note": f"a {kind} [Decision] is already posted since the last reset; not posting another"}))
                 return 0
+        if kind == "options":  # options only once Reserving has drafted them, and the post must recommend one (2026-12-23 run1: a reserve-rerun 'option' stalled the flow)
+            ids = [r["OPTION_ID"] for r in sq(f"SELECT option_id FROM {CORE}.GD_OPTIONS")]
+            if not ids:
+                print(json.dumps({"ok": False, "posted": False, "error": "no drafted options: ask gd-reserving to run CALL GD_SIM_DRAFT_OPTIONS() and report, then post"}))
+                return 1
+            if not any(re.search(rf"\b{i}\b", text) for i in ids):
+                print(json.dumps({"ok": False, "posted": False, "error": f"the options [Decision] must recommend one of the drafted options {sorted(ids)} by id (e.g. 'Recommend OPT-1')"}))
+                return 1
         if kind == "options" and "How MLR is measured" not in text:  # the Chief Actuary always sees the governed calculation
             text = text.rstrip() + "\n" + mlr_definition_slack(mlr_definition_logged("options decision"))
         r = slack("chat.postMessage", channel=ch, text=text)
