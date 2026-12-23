@@ -194,7 +194,7 @@
   const tmSave = () => { localStorage.setItem("gdx.tm." + TM.run, JSON.stringify(TM));
     if (Date.now() - tmSent > 15000) { tmSent = Date.now();
       fetch("/api/timings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({run: TM.run,
-        steps: Object.entries(TM.steps).map(([k, v]) => ({step: k, start: v.s, end: v.e || null, secs: Math.round(((v.e || Date.now()) - v.s) / 1000), done: !!v.e}))})}).catch(() => {}); } };
+        steps: Object.entries(TM.steps).map(([k, v]) => ({step: k, start: v.s, end: v.e || null, secs: Math.round(((v.e || Date.now()) - v.s) / 1000), done: !!v.e, seen: !!v.seen}))})}).catch(() => {}); } };
   const tmFmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
   function tmTrack(ol, items, firstOpen) {
     tmLoad(); let dirty = false;

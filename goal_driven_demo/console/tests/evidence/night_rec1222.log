@@ -1,0 +1,50 @@
+('00:03', 'exec story loads (deployed SAR, /)', 'PASS', 'https://pwkzb2fz6qsoe-apps.sfsenorthamerica-hcls-demo.us-west-2.aws.snowflake.app')
+('00:04', 'laptop agent live', 'PASS', 'heartbeat 23s')
+   reset dialog: Reset the whole demo?
+('00:04', 'press Reset', 'PASS', '')
+('00:05', 'reset progress panel shows at once', 'PASS', "What's happeningResettingPutting the whole demo back to the start…Open ↗Go to Data problem →")
+('00:53', 'reset done, Day 0', 'PASS', '48s; MLR 86.83% on_track')
+('00:53', 'reset panel clears when the reset really finishes', 'PASS', '0s after')
+('00:54', "press 'become a goal-driven enterprise'", 'PASS', '')
+('00:54', 'screen moves to the goal at once', 'PASS', '82 ms')
+('01:54', 'app shows: goal coined, Chief Actuary asked (real Slack post)', 'PASS', '60s')
+('01:54', 'status bar: waiting on the Chief Actuary', 'PASS', "What's happeningWaiting on the Chief Actuaryto approve the goal (via Slack)Open ↗Go to Data problem →")
+('01:54', "app shows the Chief Actuary's approval the moment it lands (before the bots act)", 'PASS', '0s after the Slack reply')
+('02:04', "app reflects the Chief Actuary's Slack approval: goal live", 'PASS', '1 reply, 10s')
+Traceback (most recent call last):
+  File "/Users/jrag/Projects/goal-driven-actuary-demo/goal_driven_demo/console/tests/e2e_exec_story.py", line 205, in <module>
+    pg.click("#b-goal"); pg.wait_for_selector("#s-live.on"); pg.screenshot(path=f"{OUT}/x2_live.png")
+    ^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 11065, in click
+    self._sync(
+  File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/_impl/_page.py", line 887, in click
+    return await self._main_frame._click(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/_impl/_frame.py", line 593, in _click
+    await self._channel.send("click", self._timeout, locals_to_params(locals()))
+  File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 76, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/_impl/_connection.py", line 632, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TimeoutError: Page.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator("#b-goal")
+    - locator resolved to <button hidden="" id="b-goal" class="ghost">Next →</button>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is not visible
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is not visible
+    - retrying click action
+      - waiting 100ms
+    56 × waiting for element to be visible, enabled and stable
+       - element is not visible
+     - retrying click action
+       - waiting 500ms
+

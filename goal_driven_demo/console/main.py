@@ -324,7 +324,29 @@ async def timings(request: Request):
     """Per-step timings the presenter screen measured (start when a step became current, end when it was done),
     kept in GD_CONSOLE_FACTS 'step_timings' so a run's slow steps can be read afterwards (Jeevan 2026-12-21)."""
     body = await request.json()
-    v = json.dumps({"run": str(body.get("run", ""))[:40], "steps": body.get("steps", [])[:80]})[:60000]
+    run = str(body.get("run", ""))[:40]
+    # Several screens post (the presenter's, a late-opened tab, the E2E browser). Merge, never overwrite (2026-12-23: a tab opened
+    # mid-run saw every earlier step already done and replaced the live-measured times with 0 s). Per step: a step this screen
+    # watched go live ('seen') beats one it only found already done; keep the earliest start and the earliest end.
+    old = {}
+    try:
+        r = q(f"SELECT value FROM {CORE}.GD_CONSOLE_FACTS WHERE key = 'step_timings'")
+        prev = json.loads(r[0]["VALUE"]) if r and r[0]["VALUE"] else {}
+        if prev.get("run") == run:
+            old = {x["step"]: x for x in prev.get("steps", [])}
+    except Exception:
+        old = {}
+    for x in body.get("steps", [])[:80]:
+        k, o = x.get("step"), old.get(x.get("step"))
+        if not o or (x.get("seen") and not o.get("seen")):
+            old[k] = x
+        elif x.get("seen") == o.get("seen"):
+            st = min(o.get("start") or 9e15, x.get("start") or 9e15)
+            ends = [e for e in (o.get("end"), x.get("end")) if e]
+            en = min(ends) if ends else None
+            old[k] = {**o, "start": st, "end": en, "done": bool(en), "secs": round(((en or time.time() * 1000) - st) / 1000)}
+    steps = sorted(old.values(), key=lambda x: x.get("start") or 0)
+    v = json.dumps({"run": run, "steps": steps[:120]})[:60000]
     q(f"MERGE INTO {CORE}.GD_CONSOLE_FACTS t USING (SELECT 'step_timings' k, %s v) s ON t.key = s.k "
       "WHEN MATCHED THEN UPDATE SET value = s.v, updated_ts = CURRENT_TIMESTAMP()::TIMESTAMP_NTZ "
       "WHEN NOT MATCHED THEN INSERT (key, value) VALUES (s.k, s.v)", (v,))

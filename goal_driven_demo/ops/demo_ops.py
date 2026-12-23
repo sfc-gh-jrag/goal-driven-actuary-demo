@@ -1873,6 +1873,22 @@ def console_wakes(sf, f):
     # runs from that post (cached once seen); the remediation event stays the fallback for a run without a Decision post.
     # No extra Slack call (2026-12-23: one more history read per loop tipped the agent into Slack rate limits and an
     # approval showed 96 s late): the cleanup [Decision] link is already a fact; its permalink carries the post's ts.
+    # Parallel tracks start at the diagnosis (Jeevan 2026-12-23, run3): the moment Data Quality logs this run's data incident (Jira key
+    # fact), open a separate Chief of Staff task to brief Fix-it now, so the code fix does not wait for the DQ report to reach the CoS
+    # or for the cleanup [Decision]. The CoS still does the briefing (it coordinates); the skill makes a second brief a no-op.
+    jkey = (get("jira")[0] or "").split(" ")[0]
+    if jkey and not get("pr")[1] and f"fixit_wake_{jkey}" not in st["fired"]:
+        st["fired"].add(f"fixit_wake_{jkey}") if isinstance(st["fired"], set) else st["fired"].append(f"fixit_wake_{jkey}")
+        http("POST", SNOWBOTS + "/tasks", body={"title": f"[GD run] Data issue {jkey}: start both tracks now (cleanup ask + code fix)",
+             "personaId": "gd-demo-chief-of-staff", "project": "Goal-Driven Actuary Demo", "priority": "urgent", "start": True,
+             "notes": (f"Data Quality just logged data incident {jkey} (duplicate claim lines). Do BOTH now, in this one turn, without asking anyone: "
+                       f"(1) post the cleanup [Decision] to the Data Steward with `{OPS} decision cleanup \"<text>\"` per gd-goal-steward step 3a.2 "
+                       f"(line count, paid $ and MLR before/after from Data Quality's report in run-findings or the Jira ticket; never run dq-incident again, it would open a second ticket); "
+                       "posted:false means it is already up, which is fine. "
+                       f"(2) if run-findings has no 'Fix-it briefed {jkey}' line, send gd-fixit-engineer ONE message: {jkey}, root cause (the vendor resend "
+                       f"of the Lakeside file got past intake: add a duplicate guard to intake), run `{OPS} fixit-pr {jkey}` to open the PR now; then append "
+                       f"'Fix-it briefed {jkey}' to note run-findings. These need no approval: never end with 'say go' or a question. Then end the task.")})
+        save_state("console_wakes.json", st)  # once per incident, even if a later trigger in this pass fails
     if "dq_decision_ts" not in st:
         mm = re.search(r"/p(\d{10})(\d{6})", get("slack_dq_decision")[1] or "")
         if mm:
