@@ -95,11 +95,16 @@ def compute(sc, ev, f, pipe, cmds):
     pending = {c["CMD"] for c in cmds if c["STATUS"] in ("PENDING", "RUNNING")}
     played = any(c["CMD"] == "play_meeting" and c["STATUS"] in ("DONE", "RUNNING", "PENDING") for c in cmds) or bool(f.get("slack_kickoff"))
     in_band = mlr.get("STATUS") == "on_track"
+    try:  # the goal the Chief of Staff drafted from the transcript and the owner it resolved (demo_ops.py goal-propose)
+        gp = json.loads(fv(f, "goal_proposal") or "null") or {}
+    except ValueError:
+        gp = {}
+    owner = gp.get("owner_role") or "Goal owner"
 
     s0 = [
         ("meeting", "Meeting notes handed to Chief of Staff", played),
-        ("kickoff", "Bot posts [Kickoff] + goal proposal", bool(f.get("slack_proposals"))),
-        ("goals", "Chief Actuary approves in Slack: goal live", goals_live >= 1),
+        ("kickoff", "Bot posts [Kickoff] + goal proposal", bool(f.get("goal_proposal") or f.get("slack_proposals"))),
+        ("goals", f"{owner} approves in Slack: goal live", goals_live >= 1),
     ]
     remediated = "REMEDIATE_BATCH" in types
     pr_merged = fv(f, "pr_merged") == "true"
@@ -167,9 +172,9 @@ def who_is_up(f, gates, pending, s0, p1, p2, close, remediated, accepted, ops_ac
     if not done(s0, "meeting"):
         return btn(1, "hand the meeting notes to the Chief of Staff")
     if not done(s0, "kickoff"):
-        return bots("Chief of Staff is turning the meeting notes into one MLR goal")
+        return bots("Chief of Staff is turning the meeting into a goal")
     if not done(s0, "goals"):
-        return human("Chief Actuary", "approve the MLR goal proposal", "slack_proposals")
+        return human(owner, "approve the goal proposal" + (f" in {gp['channel_name']}" if gp.get("channel_name") else ""), "slack_proposals")
     if not done(p1, "breach"):
         return btn(2, "the claims vendor resends September's file")
     if not done(p1, "jira"):

@@ -117,9 +117,11 @@ def reply_all(prefix, text, done, must=None, timeout=300):
 
 
 def _reply_once(prefix, text, done, must=None):
-    """Reply as the Slack app in every new thread of #demo-gd-chief-actuary whose parent starts with prefix."""
+    """Reply as the Slack app in the newest new thread whose parent starts with prefix (proposal: the recorded channel)."""
     n = 0
-    for m in [dict(x, _ch=c) for c in d.APPROVAL_CHS for x in d.since_marker(c)]:
+    # a [Goal proposal] is answered only in the channel propose-goal recorded (the owner's, from GD_PERSONA_DIRECTORY)
+    chs = d.proposal_channels() if prefix == d.PROPOSAL_TAG else list(d.APPROVAL_CHS)
+    for m in [dict(x, _ch=c) for c in chs for x in d.since_marker(c)]:
         if m.get("text", "").startswith(prefix) or (prefix in m.get("text", "")[:40]):
             words = must if isinstance(must, (list, tuple)) else ([must] if must else [])
             if m["ts"] in done or (words and not any(w in m.get("text", "").lower() for w in words)):
@@ -208,9 +210,15 @@ try:
         t0 = time.time(); rec("press 'become a goal-driven enterprise'", click(pg, "#go"), "")
         pg.wait_for_selector("#s-goal.on", timeout=5000); rec("screen moves to the goal at once", True, f"{int((time.time()-t0)*1000)} ms")
         t = wait_ui(pg, "proposal", "document.querySelectorAll('#f-goal li.done').length>=3 && !document.querySelector('#goalcard').hidden", 900)
-        rec("app shows: goal coined, Chief Actuary asked (real Slack post)", t is not None, f"{t}s")
+        rec("app shows: goal coined from the bot's draft, owner asked (real Slack post)", t is not None, f"{t}s")
         pg.screenshot(path=f"{OUT}/x1_waiting_ca.png")
-        rec("status bar: waiting on the Chief Actuary", "Waiting on the Chief Actuary" in pg.text_content("#now"), pg.text_content("#now"))
+        gp = next(iter(d.load_state("goal_proposals.json", {"posts": {}})["posts"].values()), {})
+        dirch = {p["role"]: p["slack_channel_id"] for p in d.personas()}
+        rec("bot drafted the goal itself; posted to the owner's channel from the persona directory",
+            bool(gp.get("draft")) and gp.get("channel") == dirch.get(gp.get("owner_role")) and gp.get("channel") is not None
+            and gp.get("persona_source") == d.PERSONA_DIR and (gp.get("draft") or {}).get("title"),
+            f"{gp.get('owner_role')} -> {gp.get('channel_name')}; {(gp.get('draft') or {}).get('title')}; lines {[c.get('n') for c in (gp.get('draft') or {}).get('source_lines', [])]}")
+        rec("status bar: waiting on the goal owner", f"Waiting on the {gp.get('owner_role', 'Chief Actuary')}" in pg.text_content("#now"), pg.text_content("#now"))
         n = reply_all(d.PROPOSAL_TAG, "approve", done)
         t = wait_ui(pg, "Chief Actuary approval shown", "[...document.querySelectorAll('#f-goal li')][3].className.includes('done')", 120, 1)
         rec("app shows the Chief Actuary's approval the moment it lands (before the bots act)", t is not None and t <= 20, f"{t}s after the Slack reply")
@@ -288,7 +296,7 @@ if not stopped:
     real = [float(r["M"]) for r in d.sq(f"SELECT ROUND(annual_savings_usd / 1e6, 1) m FROM {d.CORE}.GD_OPTIONS")]
     dones, bad = {}, []
     for ts in sum(kinds.values(), []):
-        reps = [m for m in d.thread_replies(next((m["_ch"] for m in top if m["ts"] == ts), d.APPROVALS_CH), ts) if m["ts"] != ts and (m.get("user") == bot_uid or m.get("bot_id"))]
+        reps = [m for m in d.thread_replies(next((m["_ch"] for m in top if m["ts"] == ts), d.CA_CH), ts) if m["ts"] != ts and (m.get("user") == bot_uid or m.get("bot_id"))]
         dones[ts] = sum((m.get("text") or "").lstrip("[CoS] ").lower().startswith("done") for m in reps)
         for m in reps:
             for a in _re.findall(r"\$\s?(\d+(?:\.\d+)?)\s?M\b", m.get("text") or ""):

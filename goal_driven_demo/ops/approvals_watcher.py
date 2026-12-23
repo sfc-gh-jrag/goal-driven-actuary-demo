@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Approvals watcher: Slack replies in the persona channels wake GD_Demo_Chief_of_Staff.
 
-Polls #demo-gd-chief-actuary and #demo-gd-data-steward (d.APPROVAL_CHS) every POLL seconds with the Slack app token (channels:history). For each new message from
+Polls #demo-gd-chief-actuary and #demo-gd-data-steward (d.APPROVAL_CHS), plus any channel holding a [Goal proposal] (d.proposal_channels()), every POLL seconds with the Slack app token (channels:history). For each new message from
 Jeevan (U06SVUSNE72) that starts with approve / reject / adjust and is not a bot post ([CoS], [Decision], ...),
 it finds the [Decision] post it answers (the thread parent, or the latest open [Decision] for a top-level
 message) and creates and starts a SnowBots task for gd-demo-chief-of-staff (project 'Goal-Driven Actuary Demo',
@@ -37,24 +37,15 @@ def is_decision(m):
 
 
 def goal_wake_text(post, reply, verb, CH):
+    """The owner's reply and the proposal it answers. The bot decides what to do (skill gd-approval-reply-handler)."""
     m = re.search(r"\]\s*(G\d+)", post.get("text", ""))
     key = d.proposal_key_for(post["ts"]) or (m and m.group(1))
-    adj = VERB.sub("", reply["text"], count=1).strip()
-    ops = "python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py"
-    who = "Jeevan (Chief Actuary, goal owner)" if reply.get("user") == "U06SVUSNE72" else f"approver {reply.get('user')}"
-    if verb == "reject":
-        do = f"1. Do NOT create a goal. 2. Run `{ops} goal-ack {key} reject {reply['ts']}` (posts the thread ack)."
-    else:
-        do = (f"1. Run `{ops} goal-spec {key} \"{who}\" {reply['ts']}" + (f" {json.dumps(adj)}" if verb == "adjust" else "") + "` and "
-              "call your goal tool (snowbots_goal_manage) action=create with EXACTLY the title, type, cadence, intent, criteria and "
-              "strategy it prints (the approval, time and source meeting are already in them). "
-              f"2. Run `{ops} goal-ack {key} {verb} {reply['ts']} <new goal id> \"{who}\"` (verifies the goal is live, acks in the thread). "
-              "3. If create is refused, call action=suggest with the same title/criteria/cadence instead, and ack with "
-              f"`{ops} say {CH} {post['ts']} \"[CoS] Suggested in SnowBots inbox: Keep to start it\"`.")
-    return (f"Goal approval reply in {d.SLACK_CHANNELS[CH]} ({CH}) on [Goal proposal] {key}. {verb} from {who}. "
-            f"This is the owner's approval for this one goal; act on it now.\n\n- [Goal proposal] ts: {post['ts']}\n"
-            f"- Reply ts: {reply['ts']}\n- Reply: {reply['text'][:300]}\n\n{do}\n"
-            "Create only this goal. Don't start the scorecard plan from this task, and don't post anything else." + d.SLACK_STYLE_NOTE)
+    p = (d.load_state("goal_proposals.json", {"posts": {}})["posts"].get(key) or {})
+    who = f"{p.get('owner_person') or 'the owner'} ({p.get('owner_role') or 'goal owner'})" if reply.get("user") == "U06SVUSNE72" else f"approver {reply.get('user')}"
+    return (f"The owner replied {verb!r} to your goal proposal {key} in {d.SLACK_CHANNELS.get(CH, CH)} ({CH}).\n\n"
+            f"- Reply from {who}, ts {reply['ts']}: {reply['text'][:300]}\n"
+            f"- Your [Goal proposal] ts {post['ts']}: {post.get('text', '')[:900]}\n\n"
+            f"If it is an approval, create the goal from `demo_ops.py goal-spec {key} ...` output (skill gd-approval-reply-handler)." + d.SLACK_STYLE_NOTE)
 
 
 def wake(decision, reply, CH):
@@ -84,7 +75,8 @@ def wake(decision, reply, CH):
 
 
 def poll(state):
-    for ch in CHS:
+    # goal proposals go to whichever channel the persona directory gave the owner (recorded by propose-goal)
+    for ch in list(CHS) + [c for c in d.proposal_channels() if c not in CHS]:
         state = poll_one(state, ch)
     return state
 
@@ -122,7 +114,7 @@ def poll_one(state, CH):
 def main():
     state = d.load_state("watcher.json") or {"seen_after": f"{time.time():.6f}", "handled": []}
     d.save_state("watcher.json", state)
-    log(f"watching {[d.SLACK_CHANNELS[c] for c in CHS]} every {POLL}s for replies from {sorted(APPROVERS)}; seen_after {state['seen_after']}")
+    log(f"watching {[d.SLACK_CHANNELS[c] for c in CHS]} + recorded proposal channels every {POLL}s for replies from {sorted(APPROVERS)}; seen_after {state['seen_after']}")
     while True:
         try:
             state = d.load_state("watcher.json") or state  # a reset may move seen_after

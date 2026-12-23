@@ -10,6 +10,13 @@ description: Handle a Slack approve/reject/adjust reply to a [Decision] post in 
 1. Read memory note `approvals-watch`. If the reply ts is already logged as handled, stop (no double action).
 2. Classify the [Decision]: option recommendation (OPT-n) vs data-fix (remediate / duplicate / double-counted claims -> kind REMEDIATION).
 
+## For a [Goal proposal] reply (task '[GD run] Goal approval')
+
+The task quotes the owner's reply and your proposal; the proposal was posted in the owner's channel from the persona directory. `OPS` = `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py`.
+- approve / adjust: run `OPS goal-spec <G> "<owner name (role)>" <reply_ts> ["<adjust text>"]`. It builds the goal from your recorded draft plus the approval. Call `snowbots_goal_manage` action=create with the title, type, cadence, intent, criteria and strategy it prints, then `OPS goal-ack <G> <approve|adjust> <reply_ts> <new goal id> "<owner>"` (checks the goal is live and acks in the thread). If create is refused, use action=suggest with the same fields and ack with `OPS say <channel> <proposal_ts> "[CoS] Suggested in SnowBots inbox: Keep to start it"`.
+- reject / hold: create no goal; run `OPS goal-ack <G> reject <reply_ts>`.
+Create only this goal, post nothing else, don't start the scorecard plan from this task, then mark the task done.
+
 ## For an OPT-n approve
 
 3. From the repo root `~/Projects/goal-driven-actuary-demo` (not `goal_driven_demo/`, the script is not there):

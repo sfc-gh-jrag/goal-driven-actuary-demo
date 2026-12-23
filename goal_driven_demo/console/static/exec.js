@@ -101,6 +101,9 @@
   const url = k => F(k).url;
   // the Chief of Staff Bot's real read of the governed MLR (Business Ontology node + its semantic view), written by demo_ops.py
   const mlrDef = () => { try { return JSON.parse(F("mlr_definition").value || "null"); } catch (e) { return null; } };
+  // the goal the Chief of Staff Bot drafted from the transcript, and the owner + channel it resolved from the persona directory
+  const gp = () => { try { return JSON.parse(F("goal_proposal").value || "null"); } catch (e) { return null; } };
+  const owner = () => (gp() && gp().owner_role) || "goal owner";
   const has = k => !!(S && S.facts[k]);
   const ev = t => S && S.events.some(e => e.EVENT_TYPE === t);
   const stepDone = (part, key) => { const p = S && S.parts[part]; const s = p && p.steps.find(x => x.key === key); return !!(s && s.state === "done"); };
@@ -284,22 +287,29 @@
     $("#go").textContent = running("play_meeting") ? "Handing the meeting to the Chief of Staff Bot…" : (handed ? "See what happened after the meeting →" : "What happens when we become a goal-driven enterprise? →");
 
     // 1 · goal
-    const proposed = has("slack_proposals");
+    const proposed = has("goal_proposal");  // recorded by demo_ops.py propose-goal from the bot's own draft
     flow($("#f-goal"), [
-      {k: "bot", w: "Chief of Staff Bot", t: "Reads the meeting transcript", h: ["event", "meet", "cos"], d: "Eleven lines, four leaders. It keeps only the Chief Actuary's decisions.", done: has("slack_kickoff") || proposed, active: handed},
+      {k: "bot", w: "Chief of Staff Bot", t: "Reads the meeting transcript", h: ["event", "meet", "cos"], d: gp() ? `It keeps only what was decided: ${gp().owner_person}, ${gp().owner_role}.` : "Every line and who said it. It keeps only what was decided, and by whom.", done: has("slack_kickoff") || proposed, active: handed},
       {k: "bot", w: "Chief of Staff Bot", t: "Asks Enterprise Context how MLR is defined", h: ["act", "cos", "ec"], d: mlrDef() ? `Governed “${mlrDef().term}” from the Business Ontology, computed through its semantic view: paid + IBNR over premium, 3 months to the close. Latest close ${(+mlrDef().mlr_pct).toFixed(2)}%.` : "Looking up the Business Ontology metric and running the semantic view behind it, so the goal uses the governed number, not a typed formula.", done: !!mlrDef() || proposed, active: handed && (has("slack_kickoff") || has("mlr_reading"))},
-      {k: "bot", w: "Chief of Staff Bot", t: "Coins one goal", h: null, d: "MLR 86–87%, never below the 85% floor, options priced, nothing moves without approval.", done: proposed, active: handed},
-      {k: "bot", w: "Chief of Staff Bot", t: "Reaches out to the Chief Actuary for approval", h: ["ask", "cos", "ca"], d: "The goal is only a proposal until its owner confirms it.", done: proposed, active: handed, link: ["Chief Actuary's approval · Slack", url("slack_proposals")]},
-      {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the goal" + (okAt("approved_goal") ? " · " + okAt("approved_goal") : ""), d: "One reply, “approve”, and the goal is hers.", done: apGoal, active: proposed, human: true, link: ["Her approval · Slack", url("approved_goal") || url("slack_proposals")]},
+      {k: "bot", w: "Chief of Staff Bot", t: "Coins one goal", h: null, d: gp() ? gp().target : "From the decisions in the transcript: the target, the floor and how to work.", done: proposed, active: handed},
+      {k: "bot", w: "Chief of Staff Bot", t: `Reaches out to the ${owner()} for approval`, h: ["ask", "cos", "ca"], d: gp() ? `Found in the persona directory: ${gp().channel_name}. The goal is only a proposal until its owner confirms it.` : "It looks up who owns the goal in the persona directory. The goal is only a proposal until its owner confirms it.", done: proposed, active: handed, link: [`${owner()}'s approval · Slack`, url("slack_proposals")]},
+      {k: "human", w: gp() ? gp().owner_role : "Goal owner", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the goal" + (okAt("approved_goal") ? " · " + okAt("approved_goal") : ""), d: "One reply, “approve”, and the goal is theirs.", done: apGoal, active: proposed, human: true, link: ["Owner's approval · Slack", url("approved_goal") || url("slack_proposals")]},
       {k: "bot", w: "Chief of Staff Bot", t: "Makes the goal live", h: ["act", "cos", "snow"], d: "Logs it as an owned goal and starts watching MLR.", done: goalsLive, active: apGoal},
     ]);
     $("#goalcard").hidden = !proposed;
+    if (gp()) {
+      $("#goalcard .t").textContent = gp().title;
+      $("#goalcard ul").innerHTML = `<li>${esc(gp().target)}</li>` + (gp().guardrails ? `<li>${esc(gp().guardrails)}</li>` : "")
+        + `<li>Owner: ${esc(gp().owner_person)}, ${esc(gp().owner_role)} · asked in ${esc(gp().channel_name)} (persona directory)</li>`
+        + (gp().mlr_term ? `<li>MLR as governed: ${esc(gp().mlr_term.split(".").pop())}${gp().mlr_pct != null ? ", " + (+gp().mlr_pct).toFixed(2) + "% at the latest close" : ""}</li>` : "");
+      const oc = $("#ownerchip"); if (oc) { oc.href = "https://snowflake.slack.com/archives/" + gp().channel; oc.lastChild.textContent = `${gp().owner_role}'s approval · Slack`; }
+    }
     // three states, same facts as the top status line: waiting -> approved (going live) -> live
     $("#goalst").textContent = goalsLive ? "Live · owned by the Chief of Staff Bot"
-      : apGoal ? "Approved by the Chief Actuary" + (okAt("approved_goal") ? " at " + okAt("approved_goal") : "") + " · going live…"
-      : "Waiting for the Chief Actuary's approval";
+      : apGoal ? `Approved by the ${owner()}` + (okAt("approved_goal") ? " at " + okAt("approved_goal") : "") + " · going live…"
+      : `Waiting for the ${owner()}'s approval`;
     $("#goalst").classList.toggle("live", goalsLive);
-    $("#h-goal").textContent = !handed ? "Start from the meeting screen." : !proposed ? "The Chief of Staff Bot is reading the meeting…" : !apGoal ? "Waiting on the Chief Actuary's approval." : !goalsLive ? "Approved. The Chief of Staff Bot is making the goal live…" : "The goal is live.";
+    $("#h-goal").textContent = !handed ? "Start from the meeting screen." : !proposed ? "The Chief of Staff Bot is reading the meeting…" : !apGoal ? `Waiting on the ${owner()}'s approval.` : !goalsLive ? "Approved. The Chief of Staff Bot is making the goal live…" : "The goal is live.";
     $("#b-goal").hidden = !goalsLive;
     chip("#s-goal", 0, url("slack_proposals")); chip("#s-goal", 1, url("slack_kickoff") || url("slack_plan"));
 
@@ -314,7 +324,7 @@
     const resent = stepDone("p1", "breach") || ev("FEED_RESEND");
     $("#b-live").disabled = !S.gates.feed_resend || running("feed_resend");
     $("#b-live").textContent = running("feed_resend") ? "The vendor is resending the file…" : resent ? "See what happened →" : "Scenario 1 · The vendor resends a claims file";
-    $("#h-live").textContent = goalsLive ? "Scenario 1: a claims vendor resends an old file." : "The goal goes live when the Chief Actuary approves it.";
+    $("#h-live").textContent = goalsLive ? "Scenario 1: a claims vendor resends an old file." : `The goal goes live when the ${owner()} approves it.`;
 
     // 3 · duplicate load
     const jira = has("jira"), dqDec = has("slack_dq_decision"), cleaned = stepDone("p1", "remediated");
@@ -423,8 +433,8 @@
     else if (!proposed && !mlrDef() && (has("mlr_reading") || has("slack_kickoff"))) nowSet("bots", "Chief of Staff Bot → Enterprise Context", "is asking how MLR is defined: the Business Ontology metric and the semantic view behind it…");
     else if (!proposed && mlrDef()) nowSet("bots", "Chief of Staff Bot", `read the governed ${mlrDef().term} from Enterprise Context (${(+mlrDef().mlr_pct).toFixed(2)}% at the ${mlrDef().close_month} close) and is writing the goal…`);
     else if (!proposed) nowSet("bots", "Chief of Staff Bot", "is reading the meeting and writing the goal…");
-    else if (!apGoal) nowSet("human", "Waiting on the Chief Actuary", "to approve the goal (via Slack)", url("slack_proposals"));
-    else if (!goalsLive) nowSet("bots", "Chief Actuary approved at " + okAt("approved_goal"), "The Chief of Staff Bot is making the goal live…", url("approved_goal"));
+    else if (!apGoal) nowSet("human", `Waiting on the ${owner()}`, "to approve the goal (via Slack" + (gp() ? ", " + gp().channel_name : "") + ")", url("slack_proposals"));
+    else if (!goalsLive) nowSet("bots", `${owner()} approved at ` + okAt("approved_goal"), "The Chief of Staff Bot is making the goal live…", url("approved_goal"));
     else if (!resent && !running("feed_resend")) nowSet("press", "Your move", "The goal is live. Start Scenario 1: the vendor resends a claims file.");
     else if (!breach && !dqDec) nowSet("bots", "Simulated", "The vendor's file is loading…");
     else if (!toDq.length && !dqDec) nowSet("bots", "Goal alert → Chief of Staff Bot", "MLR left the band. It is asking the Data Quality Bot: data problem or real cost?", url("slack_plan"));

@@ -23,7 +23,7 @@ Attendees: Chief Actuary, Actuarial team
 **Summary:** MA MLR is in band (about 86.5% rolling vs the 86-87% the 2027 bid assumes). One goal (G1): hold MA MLR in the 86-87% band through the bid, never below the 85% CMS floor. Every option is priced in MLR points and dollars, and nothing moves without approval.
 
 ## Notes for the build
-- `goal_proposals.json` holds G1 only: MLR band 86-87%, floor 85%. Outpatient PMPM is a driver the plan may cite, never a goal or target.
+- No pre-written goal (2026-12-23): the Chief of Staff infers it from the transcript and posts its own draft with `demo_ops.py propose-goal`; the owner's channel comes from GD_PERSONA_DIRECTORY. Outpatient PMPM is a driver the plan may cite, never a goal or target.
 - `GD_V_GOAL_FINGERPRINT` covers scorecard row 1 only (MLR), so no other metric can wake the bot. Reset applies it.
 - No media slot and no "Clip not configured" path. `fallback_summary.json` becomes the summary above (`source: meeting-notes`).
 

@@ -18,8 +18,11 @@
                                       (for bot turns started from a task, which have no Slack tool)
   scene 0, goals only after approval (v1.3):
   demo_ops.py mlr-definition                     CoS: the governed MLR from Enterprise Context (Business Ontology node + semantic view), live
-  demo_ops.py goal-proposals [meeting]          CoS, after [Kickoff]: one [Goal proposal] post per goal in #demo-gd-chief-actuary
-  demo_ops.py goal-spec <G> <who> <reply_ts> [adjust text]   CoS, after approve/adjust: the exact goal_manage create args
+  demo_ops.py personas                           CoS: the persona directory (role, person, approval channel, what they own) as JSON
+  demo_ops.py propose-goal --channel <id> --owner "<role>" --key G1 --file <draft.json> [--dry-run]
+                                      CoS: post ITS OWN goal draft {title, target, guardrails, owner_role, owner_name, source_lines[],
+                                      cadence, rationale} to the owner's channel (checked against GD_PERSONA_DIRECTORY). No goal text in code.
+  demo_ops.py goal-spec <G> <who> <reply_ts> [adjust text]   CoS, after approve/adjust: goal_manage create args from the stored draft
   demo_ops.py goal-ack <G> <approve|adjust|reject> <reply_ts> [goal_id] [who]   CoS: record + thread ack
   demo_ops.py goals                              list the CoS demo goals and proposal state
   demo_ops.py goal-check                         CoS on a heartbeat wake: start a check on each live demo goal
@@ -85,9 +88,13 @@ DUP_BATCH = "B-DUP-0917"
 # v1.3 scene 0: Day 0 has NO SnowBots goals for the CoS. They are created only after the owner approves a
 # [Goal proposal] in #demo-gd-chief-actuary. The fingerprint heartbeat routine stays enabled at Day 0.
 GOAL_BOT = "gd-demo-chief-of-staff"
-PROPOSALS_FILE = os.path.join(HERE, "..", "zoom_pickup", "goal_proposals.json")
 PROPOSAL_TAG = "[Goal proposal]"
-APPROVALS_CH = CA_CH  # goal proposals and the options [Decision]: the Chief Actuary owns both
+# Scene 0 is agentic (2026-12-23): the bot infers the goal from the transcript and its owner; the owner's channel comes from
+# this directory, never from a constant. goal_proposals.json in zoom_pickup is retired.
+PERSONA_DIR = "GOAL_DRIVEN_DEMO.CORE.GD_PERSONA_DIRECTORY"
+TRANSCRIPT = os.path.join(HERE, "..", "zoom_pickup", "meeting_transcript.json")
+DRAFT_REQUIRED = ("title", "target", "guardrails", "owner_role", "owner_name", "source_lines", "cadence")  # + rationale (optional)
+GOAL_PREFIX = "[GD demo] "  # machine prefix added by goal-spec; downstream (reset, goal-check, console) scopes demo goals by it
 # The check routine passes only its TITLE to the woken turn ('Check "<title>" changed' + before/now), so the
 # title carries the instruction. Reset restores it, keeps it enabled and runs it once so its baseline is Day 0.
 HEARTBEAT = "goal-driven-demo-heartbeat-watch-cdao-chief-actu"
@@ -358,40 +365,162 @@ def demo_goals(archived=False):
     return [g for g in r.get("goals", []) if g.get("botId") == GOAL_BOT]
 
 
-def proposals():
-    return {g["key"]: g for g in json.load(open(PROPOSALS_FILE))["goals"]}
+def personas():
+    rows = sq(f"SELECT role, person_name, decision_rights, slack_channel_id, slack_channel_name, slack_user_id FROM {PERSONA_DIR} ORDER BY role")
+    out = []
+    for r in rows:
+        p = {k.lower(): v for k, v in r.items()}
+        if isinstance(p.get("decision_rights"), str):
+            try:
+                p["decision_rights"] = json.loads(p["decision_rights"])
+            except ValueError:
+                p["decision_rights"] = [p["decision_rights"]]
+        out.append(p)
+    return out
 
 
-def goal_proposals(meeting=None):
-    """Post one [Goal proposal] per goal in #demo-gd-chief-actuary and record their ts. Idempotent per Day 0."""
-    spec = json.load(open(PROPOSALS_FILE))
-    st = load_state("goal_proposals.json", {"posts": {}})
-    meeting = meeting or spec["source_meeting"]
-    out = {}
-    todo = [g for g in spec["goals"] if g["key"] not in st["posts"]]
-    if todo:  # the console shows this read as its own live step (Jeevan 2026-12-22): signal it, then hold before posting
-        set_facts(_Sf(), {"mlr_reading": (json.dumps({"started_at": datetime.now(timezone.utc).isoformat()}), None)})
-    mlr = mlr_definition_logged("goal proposal")  # the goal is defined from Enterprise Context, read now, never from a hard-coded formula
-    if todo:
-        time.sleep(6)
-    for g in spec["goals"]:
-        if g["key"] in st["posts"]:
-            out[g["key"]] = st["posts"][g["key"]]["ts"]; continue
-        # Slack style guide (Jeevan 2026-12-18): business point first, traced to the notes line, one ask, signed by role.
-        # The text must still start with PROPOSAL_TAG: the watcher keys on it.
-        text = (f"{PROPOSAL_TAG} {g['key']}: *{g['headline']}*\n{g['slack']}\n{mlr_definition_slack(mlr)}\n"
-                "Nothing is watching this yet; it starts the moment you approve it here.\n"
-                "<@U06SVUSNE72> *Reply approve, adjust <change> or hold.* \u2014 Chief of Staff")
-        r = slack("chat.postMessage", channel=APPROVALS_CH, text=text)
-        if not r.get("ok"):
-            raise SystemExit(f"post {g['key']}: {r.get('error')}")
-        st["posts"][g["key"]] = {"ts": r["ts"], "status": "PROPOSED", "meeting": meeting, "mlr_definition": mlr,
-                                 "posted_at": datetime.now(timezone.utc).isoformat()}
-        out[g["key"]] = r["ts"]
-    save_state("goal_proposals.json", st)
-    print(json.dumps({"channel": APPROVALS_CH, "proposals": out, "goals_now": len(demo_goals()),
-                      "mlr_definition_from": f"{MLR_TERM} -> {MLR_SV}", "mlr_pct": mlr["mlr_pct"]}))
+def personas_cmd():
+    print(json.dumps(personas(), indent=1))
     return 0
+
+
+def _norm(t):
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def _needs_input(why, **kw):
+    """The bot must not guess: nothing is posted, the caller asks in #demo-gd-chief-of-staff instead."""
+    print(json.dumps({"ok": False, "posted": False, "needs_input": why, **kw}, indent=1))
+    return 3
+
+
+def resolve_owner(role, channel):
+    """owner role + the channel the bot chose -> the directory row, or why not. The directory is the only source."""
+    ps = personas()
+    rows = [p for p in ps if _norm(p["role"]) == _norm(role)]
+    if not rows:
+        return None, f"owner role {role!r} is not in the persona directory ({', '.join(p['role'] for p in ps)})"
+    p = rows[0]
+    if not p["slack_channel_id"]:
+        return None, f"persona {p['role']!r} has no Slack channel ({'; '.join(p['decision_rights'] or [])})"
+    if p["slack_channel_id"] == COS_CH or p["slack_channel_id"] not in SLACK_CHANNELS:
+        return None, f"{p['slack_channel_name'] or p['slack_channel_id']} is not an approval channel for a goal"
+    if channel != p["slack_channel_id"]:
+        return None, f"channel {channel} is not the {p['role']}'s channel in the directory ({p['slack_channel_id']} {p['slack_channel_name']})"
+    return p, None
+
+
+def _clean_title(t):
+    return re.sub(r"^\s*\[GD demo\]\s*", "", t or "").strip()
+
+
+def validate_draft(g):
+    """Structure + grounding checks on the bot's own draft. Returns a list of problems (empty = valid)."""
+    g.setdefault("owner_name", g.get("owner_person"))
+    bad = [f"missing {k}" for k in DRAFT_REQUIRED if not g.get(k)]
+    if bad:
+        return bad
+    if not _clean_title(g["title"]):
+        bad.append("title is empty")
+    if len(str(g["cadence"]).split()) != 5:
+        bad.append("cadence must be five-field cron")
+    try:
+        lines = {int(x["n"]): x for x in json.load(open(g.get("transcript_path") or TRANSCRIPT))["lines"]}
+    except Exception as e:  # noqa: BLE001
+        return bad + [f"cannot read the transcript: {e}"]
+    owner_said = False
+    for c in g["source_lines"]:
+        n = c.get("n") if isinstance(c, dict) else c
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            bad.append(f"source line {c!r} has no line number n"); continue
+        if n not in lines:
+            bad.append(f"cited line {n} is not in the transcript"); continue
+        q = c.get("quote") if isinstance(c, dict) else None
+        if q and _norm(q) not in _norm(lines[n]["line"]):
+            bad.append(f"line {n}: quote {q!r} is not what was said ({lines[n]['line']!r})")
+        if _norm(g["owner_name"]) in _norm(lines[n]["speaker"]):
+            owner_said = True
+    if not owner_said:
+        bad.append(f"no cited line is spoken by {g['owner_name']}: the owner must be who decided")
+    return bad
+
+
+def _quote(c, lines):
+    n = int(c["n"] if isinstance(c, dict) else c)
+    return n, (c.get("quote") if isinstance(c, dict) and c.get("quote") else lines.get(n, {}).get("line", ""))
+
+
+def propose_goal(path, channel, owner, key, dry_run=False):
+    """Post the Chief of Staff's OWN goal draft (inferred from the transcript) to the owner's channel, which must match
+    GD_PERSONA_DIRECTORY, with the governed Enterprise Context MLR line appended. No goal content lives in code.
+    Idempotent per Day 0 and key."""
+    try:
+        g = json.load(open(path))
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"draft {path}: {e}")
+    g["owner_role"] = g.get("owner_role") or owner
+    if _norm(g["owner_role"]) != _norm(owner):
+        return _needs_input(f"--owner {owner!r} differs from the draft's owner_role {g['owner_role']!r}")
+    if not re.fullmatch(r"G\d+", key or ""):
+        return _needs_input("--key must look like G1")
+    bad = validate_draft(g)
+    if bad:
+        return _needs_input("draft is not valid; fix it from the transcript or ask in #demo-gd-chief-of-staff", problems=bad)
+    p, why = resolve_owner(owner, channel)
+    if not p:
+        return _needs_input(why + ". Do not guess an approver: ask in #demo-gd-chief-of-staff who owns this goal.", owner_role=owner)
+    st = load_state("goal_proposals.json", {"posts": {}})
+    if key in st["posts"] and not dry_run:
+        x = st["posts"][key]
+        print(json.dumps({"ok": True, "posted": False, "already_posted": x["ts"], "channel": x["channel"], "key": key}))
+        return 0
+    if not dry_run:  # the console shows this read as its own live step
+        set_facts(_Sf(), {"mlr_reading": (json.dumps({"started_at": datetime.now(timezone.utc).isoformat()}), None)})
+    mlr = mlr_definition_logged("goal proposal") if not dry_run else mlr_definition()
+    if not dry_run:
+        time.sleep(6)
+    try:
+        tl = {int(x["n"]): x for x in json.load(open(g.get("transcript_path") or TRANSCRIPT))["lines"]}
+    except Exception:  # noqa: BLE001
+        tl = {}
+    cites = "; ".join(f"line {n}: \u201c{q}\u201d" for n, q in (_quote(c, tl) for c in g["source_lines"]))
+    title = _clean_title(g["title"])
+    # Slack style guide: business point first, traced to the transcript, one ask, signed by role. Wording is the bot's.
+    text = (f"{PROPOSAL_TAG} {key}: *{title}*\n"
+            f"*Target:* {g['target']}\n*Guardrails:* {g['guardrails']}\n"
+            + (f"{g['rationale']}\n" if g.get("rationale") else "")
+            + f"_From the meeting ({g['owner_name']}, {p['role']}): {cites}_\n{mlr_definition_slack(mlr)}\n"
+            "Nothing is watching this yet; it starts the moment you approve it here.\n"
+            f"<@{p.get('slack_user_id') or 'U06SVUSNE72'}> *Reply approve, adjust <change> or hold.* \u2014 Chief of Staff")
+    if dry_run:
+        print(json.dumps({"ok": True, "dry_run": True, "posted": False, "key": key, "channel": channel,
+                          "channel_name": p["slack_channel_name"], "owner": f"{g['owner_name']}, {p['role']}",
+                          "would_post": text}, indent=1))
+        return 0
+    r = slack("chat.postMessage", channel=channel, text=text)
+    if not r.get("ok"):
+        raise SystemExit(f"post {key}: {r.get('error')}")
+    g["title"] = title
+    st["posts"][key] = {"ts": r["ts"], "status": "PROPOSED", "meeting": g.get("source_meeting") or "Q1 MA Pricing Review",
+                        "channel": channel, "channel_name": p["slack_channel_name"], "owner_role": p["role"],
+                        "owner_person": g["owner_name"], "persona_source": PERSONA_DIR, "draft": g, "mlr_definition": mlr,
+                        "posted_at": datetime.now(timezone.utc).isoformat()}
+    save_state("goal_proposals.json", st)
+    set_facts(_Sf(), {"goal_proposal": (json.dumps({"key": key, "title": title, "target": g["target"], "guardrails": g["guardrails"],
+                                                     "owner_role": p["role"], "owner_person": g["owner_name"], "channel": channel,
+                                                     "channel_name": p["slack_channel_name"], "persona_source": PERSONA_DIR,
+                                                     "mlr_term": MLR_TERM, "mlr_pct": mlr.get("mlr_pct")}), permalink(channel, r["ts"]))})
+    print(json.dumps({"ok": True, "posted": True, "channel": channel, "channel_name": p["slack_channel_name"], "proposal_ts": r["ts"],
+                      "key": key, "goals_now": len(demo_goals()), "mlr_definition_from": f"{MLR_TERM} -> {MLR_SV}",
+                      "mlr_pct": mlr["mlr_pct"]}))
+    return 0
+
+
+def proposal_channels():
+    """Channels holding a [Goal proposal] since the last reset (the watcher reads replies there)."""
+    return sorted({p["channel"] for p in load_state("goal_proposals.json", {"posts": {}})["posts"].values() if p.get("channel")})
 
 
 MLR_TERM = "Finance and Actuarial.Rolling 3-Month MLR"   # Business Ontology node (termId 116324238661)
@@ -448,20 +577,24 @@ def proposal_key_for(ts):
 
 def goal_spec(key, who, reply_ts, adjust=None):
     """Exact args for snowbots_goal_manage action=create, with the approval recorded in the goal."""
-    g = proposals()[key]
-    st = load_state("goal_proposals.json", {"posts": {}})["posts"].get(key, {})
+    st = load_state("goal_proposals.json", {"posts": {}})["posts"].get(key)
+    if not st or not st.get("draft"):
+        raise SystemExit(f"no [Goal proposal] {key} posted since the last reset (propose-goal records the draft)")
+    g = st["draft"]
     at = datetime.fromtimestamp(float(reply_ts), timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ") if reply_ts else "?"
     target = g["target"] + (f". Owner adjustment: {adjust}" if adjust else "")
     d = mlr_definition_logged("goal definition")
     mdef = (f"MLR definition (Enterprise Context): Business Ontology metric '{MLR_TERM}' (termId {d['termId']}), "
             f"bound to semantic view {MLR_SV} metric {d['metric']}. Formula: {d['formula']}. At definition the "
             f"{d['close_month']} close read {d['mlr_pct']:.2f}%.")
-    approval = (f"Approved by {who} in #demo-gd-chief-actuary (reply ts {reply_ts}, {at}) on [Goal proposal] "
+    approval = (f"Approved by {who} in {st['channel_name']} (reply ts {reply_ts}, {at}) on [Goal proposal] "
                 f"{st.get('ts', '?')}; source meeting: {st.get('meeting', 'Q1 MA Pricing Review')}.")
     print(json.dumps({
-        "action": "create", "type": "maintain", "title": g["title"], "cadence": g["cadence"],
-        "intent": f"{g['owner']} goal from the {st.get('meeting', 'Q1 MA Pricing Review')}: {target}. {approval}",
-        "criteria": f"Target: {target}. {mdef} Guardrails: {g['guardrails']}. Owner: {g['owner']}. Bots: {g['bots']}. {approval}",
+        "action": "create", "type": "maintain", "title": GOAL_PREFIX + _clean_title(g["title"]), "cadence": g["cadence"],
+        "intent": f"{st['owner_role']} ({g['owner_name']}) goal from the {st.get('meeting', 'Q1 MA Pricing Review')}: {target}. {approval}",
+        "criteria": f"Target: {target}. {mdef} Guardrails: {g['guardrails']}. Owner: {g['owner_name']}, {st['owner_role']}. "
+                    f"From the transcript: " + "; ".join(f"line {c['n'] if isinstance(c, dict) else c}" + (f" {c['quote']!r}" if isinstance(c, dict) and c.get('quote') else "") for c in g['source_lines'])
+                    + (f". Why: {g['rationale']}" if g.get("rationale") else "") + f". {approval}",
         "strategy": ("Read GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT (snow sql -c hcls_demo, warehouse GOAL_DRIVEN_DEMO_WH) "
                      "for this goal's metric only (ord 1 MLR, which must equal the governed metric in " + MLR_SV + "; outpatient PMPM may be cited as a driver, never as a goal status) and report the outcome (baseline / unchanged / changed / attention / achieved) "
                      "with the values. Do not post in Slack and do not create tasks from a goal check: the Chief of Staff's "
@@ -480,7 +613,7 @@ def goal_ack(key, verb, reply_ts, goal_id=None, who="Jeevan"):
         live = {g["id"]: g for g in demo_goals()}
         if not goal_id or goal_id not in live:
             raise SystemExit(f"goal {goal_id} is not live for {GOAL_BOT}; create it first (goal-spec), then ack")
-        short = proposals()[key].get("short", key)
+        short = p.get("draft", {}).get("short") or "goal"
         text = (f"[CoS] Approved{' with your change' if verb == 'adjust' else ''}, so the {short} is live. "
                 "We check it every weekday at 9:00 and the moment the numbers move. \u2014 Chief of Staff")
         p.update(status="LIVE", goal_id=goal_id, approved_by=who, reply_ts=reply_ts, verb=verb,
@@ -490,7 +623,7 @@ def goal_ack(key, verb, reply_ts, goal_id=None, who="Jeevan"):
         p.update(status="REJECTED", reply_ts=reply_ts)
     else:
         raise SystemExit("verb must be approve, adjust or reject")
-    r = slack("chat.postMessage", channel=APPROVALS_CH, thread_ts=p["ts"], text=text)
+    r = slack("chat.postMessage", channel=p["channel"], thread_ts=p["ts"], text=text)
     save_state("goal_proposals.json", st)
     print(json.dumps({"ok": r.get("ok"), "ack_ts": r.get("ts"), "key": key, "status": p["status"], "goal_id": goal_id}))
     return 0 if r.get("ok") else 1
@@ -1290,12 +1423,14 @@ def ack_option(thread_ts, opt):
             f"${float(o['ANNUAL_SAVINGS_USD']) / 1e6:.1f}M a year, and MLR lands at {float(o['LANDING_MLR_FORWARD']):.2f}%, back in the "
             "86-87% band. We are handing it to the UM team now; nothing changes until the UM Director accepts it.\n"
             + mlr_definition_slack(mlr_definition_logged("options approval")) + " \u2014 Chief of Staff")
-    return say(APPROVALS_CH, thread_ts, text)
+    return say(CA_CH, thread_ts, text)  # the options decision is the Chief Actuary's
 
 
 def say(channel, thread_ts, text):
     if channel not in SLACK_CHANNELS:
         raise SystemExit(f"refusing to post outside the demo channels {sorted(SLACK_CHANNELS)}")
+    if text.lstrip().startswith(PROPOSAL_TAG):
+        raise SystemExit(f"refusing: a {PROPOSAL_TAG} is posted only by `demo_ops.py propose-goal` (owner channel from the persona directory)")
     skip = _approval_guard(channel, thread_ts, text)
     if skip:
         print(json.dumps({"ok": True, "skipped": skip}))
@@ -1559,12 +1694,12 @@ def refresh_console_facts(sf, slow):
             for m in since_marker(ch):
                 t = m.get("text", "")
                 key = None
-                if ch == OFFICE_CH and "[Kickoff]" in t[:24]:
+                if t.startswith(PROPOSAL_TAG):  # in whichever channel the persona directory gave the owner
+                    key = "slack_proposals"
+                elif ch == OFFICE_CH and "[Kickoff]" in t[:24]:
                     key = "slack_kickoff"
                 elif ch == OFFICE_CH and "plan" in t[:160].lower() and "[Kickoff]" not in t and "tracking whether" not in t:
                     key = "slack_plan"
-                elif ch == CA_CH and t.startswith(PROPOSAL_TAG):
-                    key = "slack_proposals"
                 elif ch in APPROVAL_CHS and "[Decision]" in t:
                     key = "slack_dq_decision" if ch == DS_CH else "slack_options_decision"
                 if key and (key not in f or key in ("slack_plan", "slack_options_decision")):
@@ -1713,17 +1848,12 @@ def _console_run(sf, c):
     try:
         if cmd == "play_meeting":
             mode = "transcript"  # the meeting's own 11-line transcript (zoom_pickup/meeting_transcript.json); no live Zoom call
-            notes = ("The presenter handed the Q1 MA Pricing Review meeting to you. Read its transcript in "
-                     "goal_driven_demo/zoom_pickup/meeting_transcript.json (source: meeting-transcript): 11 lines, four leaders, the same "
-                     "meeting the audience just watched (synthetic). Keep only what the Chief Actuary decided. In scope: MA MLR held at 86-87% "
-                     "(line 4), never below the 85% CMS floor (line 6), hearing the same week and every option priced in MLR points and dollars "
-                     "(line 8), and saying what drives a move, a data problem or real cost, with nothing changing until she approves (line 10). "
-                     "If it contains anything else, do not filter it: post nothing and tell Snowy what it contained. "
-                     "Post [Kickoff] in #demo-gd-chief-of-staff (C0CURBWSFQC) about the one MLR goal, citing those lines, then run "
-                     "`python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py goal-proposals \"Q1 MA Pricing Review\"` "
-                     "so the one [Goal proposal] (G1, MLR) lands in #demo-gd-chief-actuary (C0CUPHCPC0H). The Chief Actuary confirms only there. "
-                     "Do NOT create any goal: goals are created only after the owner confirms a [Goal proposal]. "
-                     "If this turn has no Slack tool, post with demo_ops.py say.")
+            notes = ("The presenter handed you a meeting. Its transcript is goal_driven_demo/zoom_pickup/meeting_transcript.json. "
+                     "Read the meeting transcript; identify the goals leaders set, who set each, and cite the lines. Read the governed "
+                     "definition of any metric via `demo_ops.py mlr-definition`. Find each goal's owner in `demo_ops.py personas` by "
+                     "decision rights, and post your proposal with `demo_ops.py propose-goal` in the owner's channel (skill "
+                     "gd-scene0-meeting-kickoff). If the owner or the goal is ambiguous, ask in #demo-gd-chief-of-staff instead of "
+                     "guessing. Never create the goal before its owner approves. If this turn has no Slack tool, post with demo_ops.py say.")
             code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] Scene 0: meeting transcript handed to Chief of Staff", "notes": notes,
                                                              "personaId": GOAL_BOT, "project": "Goal-Driven Actuary Demo",
                                                              "priority": "high", "start": True})
@@ -2146,6 +2276,10 @@ def preflight():
                 os.kill(int(pid["pid"]), 0); alive = True
             except OSError:
                 pass
+        if not alive:  # console_agent.sh starts the watcher itself and does not refresh watcher.pid
+            out = subprocess.run(["pgrep", "-f", "ops/approvals_watcher.py"], capture_output=True, text=True).stdout.split()
+            if out:
+                pid, alive = {"pid": int(out[0])}, True
         hb = load_state("watcher_heartbeat.json", {})
         age = time.time() - hb.get("at", 0)
         return alive and age < 90, f"pid {pid and pid['pid']}, last poll {int(age)}s ago" if alive else "not running: goal_driven_demo/approvals_watcher.sh start"
@@ -2161,8 +2295,8 @@ def preflight():
 
     def c_heartbeat():
         _, r = http("GET", SNOWBOTS + "/bots/gd-demo-chief-of-staff/routines")
-        hb = [x for x in r.get("routines", []) if x.get("kind") == "check" and x.get("enabled")]
-        return bool(hb), ", ".join(x["name"] for x in hb) or "no enabled fingerprint heartbeat"
+        hb = [x for x in r.get("routines", []) if x.get("kind") == "check" and (x.get("enabled") or (x["name"] == HEARTBEAT and not demo_goals()))]
+        return bool(hb), ", ".join(x["name"] + ("" if x.get("enabled") else " (off until the goal is approved)") for x in hb) or "no fingerprint heartbeat"
 
     def c_github():
         login = gh_json("api", "user")["login"]
@@ -2183,10 +2317,11 @@ def preflight():
         chk(n, f)
     def c_goal_api():
         c, r = http("GET", SNOWBOTS + f"/goals?botId={GOAL_BOT}")
-        spec = proposals()
-        return c == 200 and "goals" in r and len(spec) == 1, f"SnowBots /goals reachable; {len(spec)} proposal (G1 only) in zoom_pickup/goal_proposals.json"
+        ps = personas()
+        ok = sum(1 for p in ps if p["slack_channel_id"] in SLACK_CHANNELS) >= 3
+        return c == 200 and "goals" in r and ok, f"SnowBots /goals reachable; persona directory {len(ps)} roles ({'channels set' if ok else 'channels MISSING'})"
 
-    chk("v1.3 goal API + proposals", c_goal_api)
+    chk("v1.3 goal API + persona directory", c_goal_api)
     rc = table(rows)
     print("\nDay-0 data:")
     return verify() or rc
@@ -2229,7 +2364,17 @@ if __name__ == "__main__":
     if cmd == "mlr-definition":
         sys.exit(mlr_definition_cmd())
     if cmd == "goal-proposals":
-        sys.exit(goal_proposals(" ".join(sys.argv[2:]) or None))
+        sys.exit("goal-proposals is retired (2026-12-23): the Chief of Staff drafts the goal from the transcript itself. "
+                 "Run `demo_ops.py personas`, write the draft JSON, then `demo_ops.py propose-goal --channel <id> --owner <role> --key G1 --file <draft.json> [--dry-run]`.")
+    if cmd == "personas":
+        sys.exit(personas_cmd())
+    if cmd in ("propose-goal", "goal-propose"):
+        import argparse
+        ap = argparse.ArgumentParser(prog="demo_ops.py propose-goal")
+        ap.add_argument("--channel", required=True); ap.add_argument("--owner", required=True)
+        ap.add_argument("--key", required=True); ap.add_argument("--file", required=True); ap.add_argument("--dry-run", action="store_true")
+        a = ap.parse_args(sys.argv[2:])
+        sys.exit(propose_goal(a.file, a.channel, a.owner, a.key, a.dry_run))
     if cmd == "goal-spec":
         sys.exit(goal_spec(sys.argv[2], sys.argv[3], sys.argv[4], " ".join(sys.argv[5:]) or None))
     if cmd == "goal-ack":
