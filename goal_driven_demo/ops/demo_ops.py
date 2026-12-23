@@ -1889,26 +1889,33 @@ SLACK_STYLE_NOTE = ("\n\nSlack style (standing rule): lead with the business poi
 
 
 def run_progress():
-    """What THIS run (since the last reset) has really done for the live breach. The Chief of Staff reads it before
-    deciding a plan is 'already running': its main-chat history keeps lines from earlier runs (2026-12-23 run6: it
-    read a pre-reset 'I already sent the Trend, Reserving and FinOps briefs' and briefed no one in Part 2)."""
+    """What THIS run has really done for the live breach. The Chief of Staff reads it before deciding a plan is
+    'already running': its main-chat history keeps lines from earlier runs (2026-12-23 run6: it read a pre-reset
+    'I already sent the Trend, Reserving and FinOps briefs' and briefed no one in Part 2). Counts are since the
+    breach's own event (Part 2: the Feb close), so Part 1's Data Quality work does not count for Part 2 (run7)."""
     at = (load_state("last_reset.json") or {}).get("at", "")
-    since = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() * 1000 if at else 0
-    ev = {r["EVENT_TYPE"]: r["N"] for r in _Sf().q(f"SELECT event_type, COUNT(*) n FROM {CORE}.GD_SIM_EVENTS GROUP BY 1")}
-    feb = ev.get("FEB_CLOSE", 0) > 0
+    reset_ms = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() * 1000 if at else 0
+    sf = _Sf()
+    ev = {r["EVENT_TYPE"]: r["AGE"] for r in sf.q(f"SELECT event_type, DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) age "
+                                                  f"FROM {CORE}.GD_SIM_EVENTS GROUP BY 1")}
+    part = "part2" if "FEB_CLOSE" in ev else ("part1" if "FEED_RESEND" in ev else "none")
+    age = ev.get("FEB_CLOSE") if part == "part2" else ev.get("FEED_RESEND")
+    since = max(reset_ms, (time.time() - age) * 1000) if age is not None else reset_ms
     with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=15) as r:
         ss = [x for x in json.load(r)["sessions"] if (x.get("createdAt") or 0) > since]
     names = {"gd-data-quality-lineage": "Data Quality", "gd-trend-analyst": "Trend", "gd-reserving": "Reserving", "gd-finops": "FinOps"}
     conv = {v: len([x for x in ss if x.get("personaId") == k]) for k, v in names.items()}
-    opts = _Sf().q(f"SELECT COUNT(*) n FROM {CORE}.GD_OPTIONS WHERE status IS NOT NULL")[0]["N"] if feb else 0
-    part = "part2" if feb else ("part1" if ev.get("FEED_RESEND") else "none")
-    briefed = part == "part2" and conv["Trend"] > 0 and conv["Reserving"] > 0
-    nxt = ("Part 2 breach and NO Trend/Reserving brief in this run: run gd-goal-steward steps 2-5 now (post the plan, brief "
-           "Trend, Reserving and FinOps). Ignore any earlier chat line saying briefs were sent: that was a previous run."
-           if part == "part2" and not briefed else
-           "Part 2 specialists are briefed in this run: wait for their replies, then the options [Decision]." if briefed else
-           "No Part 2 breach yet in this run.")
-    print(json.dumps({"run_started": at, "story_part": part, "specialist_conversations_this_run": conv,
+    opts = sf.q(f"SELECT COUNT(*) n FROM {CORE}.GD_OPTIONS WHERE status IS NOT NULL")[0]["N"] if part == "part2" else 0
+    if part == "none":
+        nxt = "No breach yet in this run."
+    elif not conv["Data Quality"]:
+        nxt = (f"{part}: the Data Quality Bot has NOT been asked about this breach yet. Ask it FIRST (gd-goal-steward), as always; "
+               "Trend, Reserving and FinOps only after it answers clean. Ignore earlier chat lines about briefs sent: they can be from a previous run.")
+    elif part == "part2" and not (conv["Trend"] and conv["Reserving"]):
+        nxt = "part2: Data Quality was asked. Once it answers clean, brief Trend, Reserving and FinOps (gd-goal-steward steps 2-5)."
+    else:
+        nxt = "Specialists are briefed for this breach: wait for their replies, then the options [Decision]." if part == "part2" else "Part 1 is in progress."
+    print(json.dumps({"run_started": at, "story_part": part, "conversations_since_this_breach": conv,
                       "options_drafted": opts, "next": nxt}, indent=1))
     return 0
 
@@ -1984,14 +1991,20 @@ def console_wakes(sf, f):
         _, a = app("GET", "/api/actions")
         acts = next((x for x in (a or []) if x.get("option_id") == "OPT-1"), {}) if isinstance(a, list) else {}
     p2_age = sf.q(f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) a FROM {CORE}.GD_SIM_EVENTS WHERE event_type = 'FEB_CLOSE'")[0]["A"]
-    p2_briefed = p2_age is not None and bot_last_active("gd-trend-analyst") is not None and bot_last_active("gd-trend-analyst") < p2_age
+    # Part 2 starts with the Data Quality Bot (the app's step order): count only its work after the Feb close. The Feb close
+    # must also be newer than the last reset, or a restarted agent wakes the CoS on the previous run's state (run7, 18:19).
+    since_reset = time.time() - datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else 0
+    dq_age = bot_last_active("gd-data-quality-lineage")
+    p2_briefed = p2_age is not None and dq_age is not None and dq_age < p2_age
+    if p2_age is not None and p2_age > since_reset:
+        p2_age = None
     wakes = {
         "part2_plan": (p2_age is not None and p2_age > 180 and mlr["STATUS"] != "on_track" and not p2_briefed
                        and not get("ops_action_status")[0],
                        "Part 2 breach: run the goal plan now",
                        f"Presenter console safety net: MLR is out of band after the Feb close ({float(mlr['VALUE']):.2f}%) and no specialist "
-                       f"has been briefed in this run for 3+ minutes. Run `{OPS} run-progress`, then gd-goal-steward steps 2-5 now: post the plan "
-                       "and brief Trend, Reserving and FinOps. Earlier chat lines about briefs already sent are from a previous run. Then complete this task."),
+                       f"has been briefed in this run for 3+ minutes. Run `{OPS} run-progress` and do its `next` line now: ask the Data Quality Bot "
+                       "FIRST, then Trend, Reserving and FinOps once it answers clean (gd-goal-steward). Earlier chat lines about briefs already sent are from a previous run. Then complete this task."),
         "part1_met": ("REMEDIATE_BATCH" in ev and mlr["STATUS"] == "on_track" and get("pr_merged")[0] == "true"
                       and get("guard_deployed")[0] == "true" and "FEB_CLOSE" not in ev,
                       "Part 1 goal met: post it",
