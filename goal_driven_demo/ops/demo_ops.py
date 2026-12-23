@@ -100,7 +100,7 @@ GOAL_PREFIX = "[GD demo] "  # machine prefix added by goal-spec; downstream (res
 HEARTBEAT = "goal-driven-demo-heartbeat-watch-cdao-chief-actu"
 WATCH_SCHEDULE = "* * * * *"  # while a demo goal is live
 HEARTBEAT_TITLE = ("GD heartbeat. Scorecard changed (read it first: out of band is a breach, back in band a recovery): run the goal plan (gd-goal-steward) now for the live approved "
-                   "[GD demo] goals (demo_ops.py goals, then goal-check, then plan + delegate). Recovered to on_track: "
+                   "[GD demo] goals (demo_ops.py goals, then goal-check, then run-progress: trust ONLY run-progress about what this run already briefed, never earlier chat lines, which can be from a previous run; then plan + delegate). Recovered to on_track: "
                    "verify and close. No live goals: end silently")
 
 
@@ -1888,6 +1888,31 @@ SLACK_STYLE_NOTE = ("\n\nSlack style (standing rule): lead with the business poi
                     "'we', no bot jargon; sign by role (\u2014 Chief of Staff). Approvals are asked only of the person who owns them: the Chief Actuary in #demo-gd-chief-actuary, the Data Steward in #demo-gd-data-steward, the code owner in GitHub (notice in #demo-gd-code-owner); everything else goes to #demo-gd-chief-of-staff.")
 
 
+def run_progress():
+    """What THIS run (since the last reset) has really done for the live breach. The Chief of Staff reads it before
+    deciding a plan is 'already running': its main-chat history keeps lines from earlier runs (2026-12-23 run6: it
+    read a pre-reset 'I already sent the Trend, Reserving and FinOps briefs' and briefed no one in Part 2)."""
+    at = (load_state("last_reset.json") or {}).get("at", "")
+    since = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() * 1000 if at else 0
+    ev = {r["EVENT_TYPE"]: r["N"] for r in _Sf().q(f"SELECT event_type, COUNT(*) n FROM {CORE}.GD_SIM_EVENTS GROUP BY 1")}
+    feb = ev.get("FEB_CLOSE", 0) > 0
+    with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=15) as r:
+        ss = [x for x in json.load(r)["sessions"] if (x.get("createdAt") or 0) > since]
+    names = {"gd-data-quality-lineage": "Data Quality", "gd-trend-analyst": "Trend", "gd-reserving": "Reserving", "gd-finops": "FinOps"}
+    conv = {v: len([x for x in ss if x.get("personaId") == k]) for k, v in names.items()}
+    opts = _Sf().q(f"SELECT COUNT(*) n FROM {CORE}.GD_OPTIONS WHERE status IS NOT NULL")[0]["N"] if feb else 0
+    part = "part2" if feb else ("part1" if ev.get("FEED_RESEND") else "none")
+    briefed = part == "part2" and conv["Trend"] > 0 and conv["Reserving"] > 0
+    nxt = ("Part 2 breach and NO Trend/Reserving brief in this run: run gd-goal-steward steps 2-5 now (post the plan, brief "
+           "Trend, Reserving and FinOps). Ignore any earlier chat line saying briefs were sent: that was a previous run."
+           if part == "part2" and not briefed else
+           "Part 2 specialists are briefed in this run: wait for their replies, then the options [Decision]." if briefed else
+           "No Part 2 breach yet in this run.")
+    print(json.dumps({"run_started": at, "story_part": part, "specialist_conversations_this_run": conv,
+                      "options_drafted": opts, "next": nxt}, indent=1))
+    return 0
+
+
 def cos_task(title, notes):
     notes += SLACK_STYLE_NOTE
     code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] " + title, "notes": notes, "personaId": GOAL_BOT,
@@ -1958,7 +1983,15 @@ def console_wakes(sf, f):
     if get("ops_action_status")[0] == "ACCEPTED":
         _, a = app("GET", "/api/actions")
         acts = next((x for x in (a or []) if x.get("option_id") == "OPT-1"), {}) if isinstance(a, list) else {}
+    p2_age = sf.q(f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) a FROM {CORE}.GD_SIM_EVENTS WHERE event_type = 'FEB_CLOSE'")[0]["A"]
+    p2_briefed = p2_age is not None and bot_last_active("gd-trend-analyst") is not None and bot_last_active("gd-trend-analyst") < p2_age
     wakes = {
+        "part2_plan": (p2_age is not None and p2_age > 180 and mlr["STATUS"] != "on_track" and not p2_briefed
+                       and not get("ops_action_status")[0],
+                       "Part 2 breach: run the goal plan now",
+                       f"Presenter console safety net: MLR is out of band after the Feb close ({float(mlr['VALUE']):.2f}%) and no specialist "
+                       f"has been briefed in this run for 3+ minutes. Run `{OPS} run-progress`, then gd-goal-steward steps 2-5 now: post the plan "
+                       "and brief Trend, Reserving and FinOps. Earlier chat lines about briefs already sent are from a previous run. Then complete this task."),
         "part1_met": ("REMEDIATE_BATCH" in ev and mlr["STATUS"] == "on_track" and get("pr_merged")[0] == "true"
                       and get("guard_deployed")[0] == "true" and "FEB_CLOSE" not in ev,
                       "Part 1 goal met: post it",
@@ -2383,6 +2416,8 @@ if __name__ == "__main__":
         sys.exit(goals_cmd())
     if cmd == "goal-check":
         sys.exit(goal_check())
+    if cmd == "run-progress":
+        sys.exit(run_progress())
     if cmd == "console-agent":
         sys.exit(console_agent())
     if cmd == "console-fact":

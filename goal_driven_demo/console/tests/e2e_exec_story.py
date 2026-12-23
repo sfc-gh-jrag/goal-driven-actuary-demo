@@ -309,9 +309,16 @@ if not stopped:
     rec("GitHub: one green Fix-it run, no red X", len(mine) >= 1 and all(r["conclusion"] == "success" for r in mine), str([r["conclusion"] for r in mine]), final=True)
 
 with open(f"{OUT}/e2e_exec_report.md", "w") as f:
-    f.write(f"# Exec story E2E\n\n{datetime.now(timezone.utc):%Y-%m-%d %H:%M}Z, {B}\n\n| t | Step | Result | Detail |\n|---|---|---|---|\n")
-    for r in rows:
-        f.write("| " + " | ".join(str(x).replace("|", "/") for x in r) + " |\n")
+    # 'took' = time since the previous step, i.e. how long the app/bots needed to reach this step (2026-12-23)
+    secs = lambda t: int(t[:2]) * 60 + int(t[3:5])
+    took = [secs(r[0]) - (secs(rows[i - 1][0]) if i else 0) for i, r in enumerate(rows)]
+    fmt = lambda n: f"{n // 60}m {n % 60:02d}s"
+    f.write(f"# Exec story E2E\n\n{datetime.now(timezone.utc):%Y-%m-%d %H:%M}Z, {B}\n\n| t | took | Step | Result | Detail |\n|---|---|---|---|---|\n")
+    for r, n in zip(rows, took):
+        f.write("| " + " | ".join(str(x).replace("|", "/") for x in (r[0], fmt(n)) + tuple(r[1:])) + " |\n")
+    f.write("\n## Slowest steps\n\n| took | Step |\n|---|---|\n")
+    for n, r in sorted(zip(took, rows), key=lambda x: -x[0])[:8]:
+        f.write(f"| {fmt(n)} | {r[1]} |\n")
     f.write(f"\n{'ALL PASS' if not fails else f'{fails} FAIL'}\n")
 print("ALL PASS" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
