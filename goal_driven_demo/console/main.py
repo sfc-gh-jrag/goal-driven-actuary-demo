@@ -167,6 +167,11 @@ def who_is_up(f, gates, pending, s0, p1, p2, close, remediated, accepted, ops_ac
     human = lambda who, what, k, where="Slack": {"kind": "human", "who": who, "what": what, "where": where, "url": url(k)}
     bots = lambda what: {"kind": "bots", "who": "Agents working", "what": what}
     btn = lambda n, what: {"kind": "press", "who": "Your move", "what": f"Press {n}: {what}"}
+    try:  # the owner the Chief of Staff resolved from the persona directory (same fact compute() reads)
+        gp = json.loads(fv(f, "goal_proposal") or "null") or {}
+    except ValueError:
+        gp = {}
+    owner = gp.get("owner_role") or "Goal owner"
     if pending:
         return bots("Running " + ", ".join(sorted(pending)).replace("_", " ") + "…")
     if not done(s0, "meeting"):
