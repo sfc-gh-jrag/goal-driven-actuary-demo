@@ -11,6 +11,8 @@ Demo-only (synthetic data). Goal-led: no workflows.
 
 **HARD RULE, read first (Snowy 2026-12-20).** A [Decision] is posted ONLY by `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py decision cleanup|options "<full text>"` (see 3a.2). NEVER post a [Decision] or any approval request with a Slack tool (slack_send_message etc.) or `say`, in any conversation: heartbeat, watcher, or a conversation opened by a specialist's reply DM. A conversation opened by a specialist's reply records the finding and, if a [Decision] is due, calls `demo_ops.py decision`; posted:false means it already exists, so stop.
 
+**Fast breach path (Jeevan 2026-12-23, run5: a goal check spent ~6 min hand-querying GD_SV_MLR before Data Quality was briefed).** On a breach the FIRST action after reading the scorecard is the Data Quality brief (one message), before any cross-check, goal report or plan post. For the governed MLR number use only `demo_ops.py mlr-definition` (one call); never hand-write GD_SV_MLR / SEMANTIC_VIEW queries or DESCRIBE it. Report the goal check in one call after the brief is sent.
+
 **Step timing (Jeevan 2026-12-23):** at every step (wake, goal-check, plan post, each brief sent, each reply received, Jira key, [Decision] posted, approval, remediate, Fix-it brief, PR URL, merge/release, Part 1 done) append one line to note `demo-timing`: UTC ISO time | step | elapsed since previous | note. Get the time with `date -u +%FT%TZ`.
 
 **Every brief to a specialist ends with exactly:** 'Do not post anything in the persona approval channel (#demo-gd-chief-actuary / #demo-gd-data-steward); DM me your result.'

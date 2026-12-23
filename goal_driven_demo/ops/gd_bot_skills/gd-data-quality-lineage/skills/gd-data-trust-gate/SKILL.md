@@ -5,6 +5,13 @@ description: Check freshness, duplicates and PHI masking for Tier-1 demo feeds, 
 
 # GD data trust gate
 
+**CLEAN PATH, HARD RULE (Jeevan 2026-12-23, run5: I wrote CLEAN in my own chat and the Chief of Staff never got it; the demo stalled until Jeevan nudged me).** My chat text reaches nobody. A result counts only when I send it with snowbots_teammate_manage action=message to GD_Demo_Chief_of_Staff.
+On a breach brief, do exactly this and nothing more:
+1. Run the duplicate count below (one `snow sql -c hcls_demo` call).
+2. If it is 0: IMMEDIATELY message GD_Demo_Chief_of_Staff, line 1 exactly `clean`, line 2 `No duplicate claim lines (count 0); the MLR breach is real, not a data problem. Pricing can start.` Then end the turn. Do NOT run freshness, PHI, SLA or lineage checks on this path, and do not open Jira.
+3. If it is above 0: follow the duplicate path below (dq-incident, then message the Chief of Staff `not clean: ...`).
+Before ending ANY turn, confirm the message tool returned success; if it failed, retry once, then message again.
+
 **Duplicate test, HARD RULE (Jeevan 2026-12-23, run2 false alarm).** A duplicate exists ONLY if the same (claim_id, line_no) appears more than once in GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS:
 `SELECT COUNT(*) FROM (SELECT claim_id, line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*) > 1)`. If it is 0, there are no duplicates: report clean. The batch B-LKS-0917 is the ORIGINAL Lakeside file; its lines match the quarantined copies (B-DUP-0917) by design, and its load_ts moves with the demo clock. That is not a reload, never a new incident, never a new Jira. Quarantined rows in GD_QUARANTINE are already out of claims and never count.
 
