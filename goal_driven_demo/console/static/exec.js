@@ -179,7 +179,7 @@
     st.querySelector('.ln[data-id="cos"]').classList.toggle("self", self);   // working on its own: no bot, person or system involved
     const it = items[firstOpen], all = firstOpen < 0;
     const touchesSf = it && it.active && JSON.stringify([it.h, it.actor]).includes('"snow"');
-    const q = touchesSf && it._tm ? sfQueries(it._tm.s)[0] : null;   // only a query from this step
+    const q = touchesSf && it._tm ? sfQueries(it._tm.s).find(x => !/fail|error/i.test(x.status || "")) || null : null;   // only a query from this step that succeeded (a bot's failed try is not evidence)
     const link = (it && it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "")
       + (q ? `<a class="sfq" href="${q.url}" target="_blank" rel="noopener" title="${esc(q.sql)}">Query in Snowflake · ${sfLabel(q)} ↗</a>` : "");
     card.querySelector(".lcap").innerHTML = all ? `<b>All steps done.</b>` : !it.active ? `<span class="lmut">Next:</span> <b>${it.w}</b> · ${it.t}`
@@ -214,11 +214,11 @@
   }
   function flow(ol, items) {
     // state: done | live (bots working) | wait (waiting on a person) | todo
-    let firstOpen = items.findIndex(it => !it.done);
+    let firstOpen = items.findIndex(it => !it.done && !it.par);   // a parallel track (par) runs alongside, never becomes "the" current step
     tmTrack(ol, items, firstOpen);
     if (items[0] && items[0]._tm) SCR_T0[ol.id] = items[0]._tm.s;
     ol.innerHTML = items.map((it, i) => {
-      const st = it.done ? "done" : (i === firstOpen && it.active ? (it.human ? "live wait" : "live") : "");
+      const st = it.done ? "done" : ((i === firstOpen || it.par) && it.active ? (it.human ? "live wait" : "live") : "");
       const link = it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "";
       return `<li class="${st}${i === firstOpen ? " cur" : ""}"><span class="dot">${i + 1}</span><b><span class="who ${it.k}">${it.w}</span>${it.t}${it.sim ? '<span class="sim">simulated</span>' : ""}${link}${tmLabel(it, i === firstOpen)}</b><span>${it.d}</span></li>`;
     }).join("");
@@ -324,25 +324,25 @@
     const breach = mlr != null && +mlr > 87;               // the scorecard itself, not "the resend command finished"
     const toDq = real(tRes, tClean || tRem || tFeb, ["cos", "dq"]);  // the Chief of Staff Bot and the Data Quality Bot, before the approval
     const cleanH = real(tClean, tFeb, ["cos", "dq"]);
-    const fixH = HO.h.filter(x => x.from !== "agent" && x.at >= (tRem || 9e12) && x.at < (tFeb || 9e12) && (x.to === "fix" || x.from === "fix"));
+    const fixH = HO.h.filter(x => x.from !== "agent" && x.at >= (tRes || 9e12) && x.at < (tFeb || 9e12) && (x.to === "fix" || x.from === "fix"));  // parallel track: from the resend
     const deploying = /^(in_progress|queued)/.test(F("deploy_run").value || "");
     // the Fix-it Bot started by the agent's safety net (no brief from the Chief of Staff Bot in 4 min): active, but no brief line
-    const fixStarted = HO.h.some(x => x.to === "fix" && x.at >= (tRem || 9e12) && x.at < (tFeb || 9e12));
+    const fixStarted = HO.h.some(x => x.to === "fix" && x.at >= (tRes || 9e12) && x.at < (tFeb || 9e12));
     flow($("#f-dup"), [
       {k: "sys", w: "Event", t: "Vendor resends September's claims file", h: null, actor: "snow", d: "1,842 claim lines load a second time.", done: resent, active: running("feed_resend")},
       {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert: MLR left the band", h: [...(resent && breach ? [["event", "snow", "cos"]] : []), ...(toDq.some(x => x.from === "cos") ? hopsOf(toDq.filter(x => x.from === "cos").slice(0, 1)) : resent && breach ? [["brief", "cos", "dq"]] : [])], d: "The goal watch on Snowflake flags it. The Chief of Staff Bot runs no analysis itself: it asks the Data Quality Bot \u201cdata problem or real cost?\u201d before anyone prices anything.", done: toDq.some(x => x.from === "cos"), active: resent && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
-      {k: "bot", w: "Data Quality Bot", t: "Finds the duplicates and logs a data incident", h: [...(toDq.length ? [["act", "dq", "snow"]] : []), ...(jira ? [["act", "dq", "jira"]] : []), ...hopsOf(toDq.filter(x => x.from === "dq"))], d: "Recommends removing only the copies. The original file stays.", done: jira && dqDec, active: toDq.some(x => x.from === "cos"), link: ["Data incident · Jira", url("jira")]},
+      {k: "bot", w: "Data Quality Bot", t: jira ? "Found duplicate claim lines and logged " + ((F("jira").value || "").split(" ")[0] || "a data incident") : "Checks the claims data: data problem or real cost?", h: [...(toDq.length ? [["act", "dq", "snow"]] : []), ...(jira ? [["act", "dq", "jira"]] : []), ...hopsOf(toDq.filter(x => x.from === "dq"))], d: jira ? "Recommends removing only the copies. The original file stays." : "No answer yet: it checks the new claims in Snowflake for duplicate loads, late or bad feeds before anyone acts.", done: jira && dqDec, active: toDq.some(x => x.from === "cos"), link: ["Data incident · Jira", url("jira")]},
+      {k: "bot", w: "Fix-it Bot", t: "In parallel: opens a code fix so it can't happen again", h: [...hopsOf(fixH.filter(x => x.to === "fix")), ...(prOpen || fixStarted ? [["act", "fix", "gh"]] : []), ...hopsOf(fixH.filter(x => x.from === "fix"))], d: "Starts as soon as the cause is known, alongside the cleanup approval: the data fix repairs today, the code fix stops it recurring.", done: prOpen, active: dqDec || fixStarted, par: true, link: ["The code change · GitHub", url("pr")]},
       {k: "human", w: "Data Steward", h: ["ok", "ds", "cos"], ask: ["ask", "cos", "ds"], t: "Approves the cleanup" + (okAt("approved_cleanup") ? " · " + okAt("approved_cleanup") : ""), d: "The Chief of Staff Bot asked the Data Steward first; only then does anything change.", done: apClean, active: dqDec, human: true, link: ["Data Steward's approval · Slack", url("approved_cleanup") || url("slack_dq_decision")]},
       {k: "bot", w: "Data Quality Bot", t: "Cleans the data; MLR is back in band", h: [...hopsOf(cleanH.filter(x => x.from === "cos")), ...(apClean || tRem || cleanH.length || liveTo("dq", tClean) ? [["act", "dq", "snow"]] : []), ...hopsOf(cleanH.filter(x => x.from === "dq"))], d: "No pricing action needed.", done: cleaned, active: apClean},
-      {k: "bot", w: "Fix-it Bot", t: "Opens a code fix so it can't happen again", h: [...hopsOf(fixH.filter(x => x.to === "fix")), ...(prOpen || fixStarted ? [["act", "fix", "gh"]] : []), ...hopsOf(fixH.filter(x => x.from === "fix"))], d: "A code change that blocks repeat files, sent to the code owner for review.", done: prOpen, active: cleaned && fixStarted, link: ["The code change · GitHub", url("pr")]},
-      {k: "human", w: "Code owner", t: "Reviews and approves the code change", h: ["ok", "co", "gh"], ask: ["ask", "fix", "co"], d: "A person signs off on every change before it ships.", done: merged, active: prOpen, human: true, link: ["Code owner's review · GitHub", url("pr")]},
+      {k: "human", w: "Code owner", t: "Reviews and approves the code change", h: ["ok", "co", "gh"], ask: ["ask", "fix", "co"], d: "A person signs off on every change before it ships.", done: merged, active: prOpen, par: !cleaned, human: true, link: ["Code owner's review · GitHub", url("pr")]},
       {k: "sys", w: "Release", t: "Ships the fix to production", h: ["act", "gh", "snow"], d: "The same file would now be rejected.", done: deployed, active: merged && (deploying || deployed), link: ["Release to production · CI/CD", url("deploy_run")]},
     ]);
     if (resent) mlrSet("dup", mlr);
     chip("#s-dup", 0, url("slack_dq_decision")); chip("#s-dup", 1, url("jira")); chip("#s-dup", 2, url("pr")); chip("#s-dup", 3, url("deploy_run"));
     hotChip("#s-dup", !dqDec ? -1 : !cleaned ? 0 : !prOpen ? 1 : !merged ? 2 : !deployed ? 3 : -1);
     $("#h-dup").textContent = !resent ? "Start Scenario 1 on the previous screen." : !dqDec ? "The bots are working…" : !apClean ? "Waiting on the Data Steward's approval." : !cleaned ? "Approved. The Data Quality Bot is cleaning the data…" :
-      !prOpen ? "The Fix-it Bot is preparing the code fix…" : !merged ? "Waiting on the code owner's review." : !deployed ? "Releasing the fix to production…" : "Fixed today, and protected for tomorrow.";
+      !prOpen ? "Data fixed. The Fix-it Bot is finishing the code fix…" : !merged ? "Waiting on the code owner's review." : !deployed ? "Releasing the fix to production…" : "Fixed today, and protected for tomorrow.";
     $("#b-dup").hidden = !S.parts.p1.met;
 
     // 4 · provider spike
@@ -366,8 +366,8 @@
     const dqClean = spikeH.some(x => x.from === "dq" && x.to === "cos");   // the Data Quality Bot has answered
     const pricH = spikeH.filter(x => ["trend", "res", "fin"].includes(x.to) || ["trend", "res", "fin"].includes(x.from));
     flow($("#f-spike"), [
-      {k: "sys", w: "Event", t: "February close: infusion claims up 27% at one provider", h: null, actor: "snow", d: "Every data check passes. This is real cost.", done: febDone, active: running("feb_close")},
-      {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert, asks the Data Quality Bot first", h: [...(febDone && breach ? [["event", "snow", "cos"]] : []), ...(dqH.some(x => x.from === "cos") ? hopsOf(dqH.filter(x => x.from === "cos")) : febDone && breach ? [["brief", "cos", "dq"]] : []), ...(dqH.length ? [["act", "dq", "snow"]] : []), ...hopsOf(dqH.filter(x => x.from === "dq"))], d: "The Data Quality Bot confirms the claims are clean. Only then does pricing start.", done: dqClean, active: febDone && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
+      {k: "sys", w: "Event", t: "February close: infusion claims up 27% at one provider", h: null, actor: "snow", d: "New claims land for the month. Whether it is a data problem or real cost is for the Data Quality Bot to find out.", done: febDone, active: running("feb_close")},
+      {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert, asks the Data Quality Bot first", h: [...(febDone && breach ? [["event", "snow", "cos"]] : []), ...(dqH.some(x => x.from === "cos") ? hopsOf(dqH.filter(x => x.from === "cos")) : febDone && breach ? [["brief", "cos", "dq"]] : []), ...(dqH.length ? [["act", "dq", "snow"]] : []), ...hopsOf(dqH.filter(x => x.from === "dq"))], d: dqClean ? "The Data Quality Bot reports the February claims are clean, so this is real cost. Only then does pricing start." : "No answer yet: the Data Quality Bot checks the February claims before anyone prices options.", done: dqClean, active: febDone && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
       {k: "bot", w: "Trend, Reserving + FinOps Bots", t: "Price four options in MLR points and dollars", h: [...hopsOf(pricH.filter(x => x.from === "cos")), ...[...new Set(pricH.map(x => x.from === "cos" ? x.to : x.from))].map(b => ["act", b, "snow"]), ...hopsOf(pricH.filter(x => x.to === "cos"))], d: `Best: steer infusions to lower-cost sites${opt1.LANDING_MLR_FORWARD ? ", lands at " + (+opt1.LANDING_MLR_FORWARD).toFixed(1) + "%" : ""}. One option would break the 85% floor, so it's refused.`, done: priced && optDec, active: dqClean && pricH.length > 0},
       {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves the site-of-care option" + (okAt("approved_options") ? " · " + okAt("approved_options") : ""), d: "The Chief of Staff Bot brings her every option, priced. The decision stays with her.", done: apOpt, active: optDec, human: true, link: ["Chief Actuary's decision · Slack", url("approved_options") || url("slack_options_decision")]},
       {k: "bot", w: "Chief of Staff Bot", t: "Hands it to the UM team", h: ["act", "cos", "umapp"], d: "Upstream, where utilization management really runs.", done: !!act, active: apOpt},
@@ -429,9 +429,9 @@
     else if (!breach && !dqDec) nowSet("bots", "Simulated", "The vendor's file is loading…");
     else if (!toDq.length && !dqDec) nowSet("bots", "Goal alert → Chief of Staff Bot", "MLR left the band. It is asking the Data Quality Bot: data problem or real cost?", url("slack_plan"));
     else if (!dqDec) nowSet("bots", "Data Quality Bot", jira ? "found the duplicates, logged " + ((F("jira").value || "").split(" ")[0] || "a data incident") + ", and is reporting back…" : "is checking the claims data…", url(jira ? "jira" : "slack_plan"));
-    else if (!apClean) nowSet("human", "Waiting on the Data Steward", "to approve the cleanup (via Slack)", url("slack_dq_decision"));
+    else if (!apClean) nowSet("human", "Waiting on the Data Steward", prOpen ? "to approve the cleanup (via Slack). In parallel, the code fix is ready for review." : "to approve the cleanup (via Slack). In parallel, the Fix-it Bot is preparing the code fix…", url("slack_dq_decision"));
     else if (!cleaned) nowSet("bots", "Data Steward approved at " + okAt("approved_cleanup"), "The Data Quality Bot is cleaning the data…", url("approved_cleanup"));
-    else if (!prOpen && !fixStarted) nowSet("bots", "Chief of Staff Bot", "is wrapping up the cleanup and will brief the Fix-it Bot…");
+    else if (!prOpen && !fixStarted) nowSet("bots", "Chief of Staff Bot", "is briefing the Fix-it Bot on the code fix…");
     else if (!prOpen) nowSet("bots", "Fix-it Bot", "is preparing a code fix so it can't happen again…");
     else if (!merged) nowSet("human", "Waiting on the code owner", "to review and approve the code change (via GitHub)", url("pr"));
     else if (!deployed && deploying) nowSet("bots", "Release", "is shipping the fix to production…", url("deploy_run"));

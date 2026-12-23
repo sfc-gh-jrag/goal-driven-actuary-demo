@@ -1861,10 +1861,19 @@ def console_wakes(sf, f):
     # (2026-12-20: at 20 s this fired before the Chief of Staff Bot's own brief, so the PR came from automation.)
     # 4-15 min after this run's cleanup only: later it is a finished run's leftover, and starting Fix-it then raced the next
     # reset (2026-12-22 05:31: a PR built on the old main, which the reset then rewrote, so it could not merge).
-    rem_age = sf.q(f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) s FROM {CORE}.GD_SIM_EVENTS "
-                   "WHERE event_type = 'REMEDIATE_BATCH'")[0]["S"]
+    # Parallel tracks (Jeevan 2026-12-23): the code fix starts with the cleanup [Decision], not after the cleanup. The clock
+    # runs from that post (cached once seen); the remediation event stays the fallback for a run without a Decision post.
+    # No extra Slack call (2026-12-23: one more history read per loop tipped the agent into Slack rate limits and an
+    # approval showed 96 s late): the cleanup [Decision] link is already a fact; its permalink carries the post's ts.
+    if "dq_decision_ts" not in st:
+        mm = re.search(r"/p(\d{10})(\d{6})", get("slack_dq_decision")[1] or "")
+        if mm:
+            st["dq_decision_ts"] = float(mm.group(1) + "." + mm.group(2))
+    rem_age = (time.time() - st["dq_decision_ts"]) if st.get("dq_decision_ts") else sf.q(
+        f"SELECT DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) s FROM {CORE}.GD_SIM_EVENTS "
+        "WHERE event_type = 'REMEDIATE_BATCH'")[0]["S"]
     briefed = False
-    if rem_age is not None and 240 < rem_age < 900 and not get("pr")[1] and "fixit" not in st["fired"]:
+    if rem_age is not None and 150 < rem_age < 900 and not get("pr")[1] and "fixit" not in st["fired"]:
         try:
             with urllib.request.urlopen(SNOWBOTS + "/sessions?botId=gd-fixit-engineer", timeout=10) as r:
                 # briefed AND still at it: a Fix-it conversation since the remediation, active in the last 90 s. A brief that
@@ -1874,7 +1883,7 @@ def console_wakes(sf, f):
                               for x in json.load(r)["sessions"])
         except Exception:
             pass
-    if rem_age is not None and 240 < rem_age < 900 and not briefed and not get("pr")[1] and "fixit" not in st["fired"]:
+    if rem_age is not None and 150 < rem_age < 900 and not briefed and not get("pr")[1] and "fixit" not in st["fired"]:
         key = (get("jira")[0] or "").split(" ")[0]
         # only tasks for THIS run's Jira key count; an old run's open task (e.g. COCD-15) is never restarted
         fx = [t for t in tasks() if t.get("personaId") == "gd-fixit-engineer" and t.get("status") == "open"
@@ -1889,7 +1898,7 @@ def console_wakes(sf, f):
                       "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True,
                       "notes": f"Run `{OPS} fixit-pr {key}`. That is all: the agent posts the PR link in Slack itself."})[0] == 200
         if ok:
-            st["fired"].append("fixit"); print(time.strftime("%H:%M:%S"), "Fix-it safety net: started (no brief from the Chief of Staff Bot in 4 min)", flush=True)
+            st["fired"].append("fixit"); print(time.strftime("%H:%M:%S"), "Fix-it safety net: started (no brief from the Chief of Staff Bot 2.5 min after the cleanup decision)", flush=True)
     # The safety net's PR link is posted by the agent, with the real URL (run 12: the bot posted "Fix-it PR for COCD-32:" and no link)
     if "fixit" in st["fired"] and get("pr")[1] and "fixit_link" not in st["fired"]:
         st["fired"].append("fixit_link")

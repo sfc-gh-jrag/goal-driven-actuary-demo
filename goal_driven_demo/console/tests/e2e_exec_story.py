@@ -216,11 +216,11 @@ try:
         pg.screenshot(path=f"{OUT}/x3_waiting_steward.png")
         rec("status bar: waiting on the Data Steward", "Waiting on the Data Steward" in pg.text_content("#now"), pg.text_content("#now"))
         reply_all("[Decision]", "approve", done, must=d.DECISION_KINDS["cleanup"])
-        t = wait_ui(pg, "Data Steward approval shown", "[...document.querySelectorAll('#f-dup li')][3].className.includes('done')", 120, 1)
+        t = wait_ui(pg, "Data Steward approval shown", "[...document.querySelectorAll('#f-dup li')].find(l=>l.textContent.includes('Approves the cleanup')).className.includes('done')", 120, 1)
         rec("app shows the Data Steward's approval the moment it lands (before the bots act)", t is not None and t <= 20, f"{t}s after the Slack reply")
-        t = wait_ui(pg, "cleaned", "steps=[...document.querySelectorAll('#f-dup li')];steps[4].className.includes('done')", 1200)
+        t = wait_ui(pg, "cleaned", "[...document.querySelectorAll('#f-dup li')].find(l=>l.textContent.includes('Cleans the data')).className.includes('done')", 1200)
         rec("app reflects the Data Steward's approval: data cleaned, back in band", t is not None, mlr(st(pg)))
-        t = wait_ui(pg, "pr", "[...document.querySelectorAll('#f-dup li')][5].className.includes('done')", 1500)
+        t = wait_ui(pg, "pr", "[...document.querySelectorAll('#f-dup li')].find(l=>l.textContent.includes('opens a code fix')).className.includes('done')", 1500)
         s = st(pg); pr = (s["facts"].get("pr") or {}).get("url")
         rec("app shows the Fix-it Bot's code change, waiting on the code owner", t is not None, pr)
         num = pr.rstrip("/").rsplit("/", 1)[-1]
@@ -228,7 +228,7 @@ try:
         d.gh("pr", "review", num, "-R", d.GH_REPO, "--approve", "-b", "Code owner: guard and test reviewed. Approved.")
         d.gh("pr", "merge", num, "-R", d.GH_REPO, "--merge")
         rec("code owner approves + merges in GitHub (outside the app)", True, f"PR #{num}")
-        t = wait_ui(pg, "deployed", "[...document.querySelectorAll('#f-dup li')][7].className.includes('done')", 1800, 10)
+        t = wait_ui(pg, "deployed", "[...document.querySelectorAll('#f-dup li')].find(l=>l.textContent.includes('Ships the fix')).className.includes('done')", 1800, 10)
         rec("app reflects the merge and the automatic release to production", t is not None, f"{t}s; {(st(pg)['facts'].get('deploy_run') or {}).get('value')}")
         pg.screenshot(path=f"{OUT}/x4_part1_done.png")
 

@@ -33,6 +33,7 @@ When the presenter fast-forwards closes, do not repost; reply in the thread of t
 2. Find the parent ts with the Slack read-channel tool on C0CURBWSFQC, then post ONLY with `demo_ops.py say C0CURBWSFQC <parent_ts> "..."` (never a Slack send tool: it posts as Jeevan). Never probe `say` with `--help` or test text: it posts whatever it gets (a stray "x --help" landed in the channel once and the bot cannot delete it).
 3. Post 3-6 lines starting "[CoS] Simulated: 3 months later ...": total realized vs expected $, one line per month, rolling MLR vs the 86-87% band and 85% floor, whether action is needed (if MLR sits on a band edge, e.g. 87.0%, say one more in-band close confirms the goal). Label it simulated, no view/table names, sign "— Chief of Staff".
    If the monitor has fewer realized months than the brief claims (e.g. only 2 of 3), post only the months that exist, say what is still to come (e.g. what we do if MLR is still above 87% after the 90% month), and tell the user the missing month must land in the data before it can be added.
+   Before posting, check that the monthly $ figures roughly match the annual savings claimed in earlier channel posts (once the monitor showed ~$0.1M/month while the "policy is live" post said $118M/yr and the draft said ~$1.75M/yr). Post what the data shows, and tell the user about any scale mismatch an audience could spot.
 4. Mark the task done. Tell the user if the parent post is now stale (e.g. still says OPT-1 awaiting approval); don't edit it unless asked.
 
 ## Cover in the post
