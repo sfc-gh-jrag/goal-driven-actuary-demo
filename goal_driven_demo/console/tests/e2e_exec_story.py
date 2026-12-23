@@ -95,6 +95,18 @@ def mlr(s):
     return f"MLR {g['VALUE']:.2f}% {g['STATUS']}"
 
 
+
+def breach_shown(pg, secs=180):
+    """The app's own MLR reading must say breach (not just a card colour): returns the reading or None."""
+    import time as _t
+    end = _t.time() + secs
+    while _t.time() < end:
+        m = mlr(st(pg))
+        if "breach" in (m or ""):
+            return m
+        pg.wait_for_timeout(3000)
+    return None
+
 def reply_all(prefix, text, done, must=None, timeout=300):
     t0 = time.time()
     while True:
@@ -210,7 +222,8 @@ try:
         rec("press Scenario 1", click(pg, "#b-live"), "")
         pg.wait_for_timeout(1500); pg.click("#steps button:nth-child(4)")
         t = wait_ui(pg, "breach", "document.querySelector('#k-dup').className.includes('bad')", 300)
-        rec("app shows MLR out of band", t is not None, mlr(st(pg)))
+        m = breach_shown(pg) if t is not None else None
+        rec("app shows MLR out of band", m is not None, m or mlr(st(pg)))
         t = wait_ui(pg, "dq ask", "document.querySelector('#f-dup li.wait')!==null", 1500)
         rec("app shows: waiting on the Data Steward (real request posted)", t is not None, f"{t}s")
         pg.screenshot(path=f"{OUT}/x3_waiting_steward.png")
@@ -235,7 +248,8 @@ try:
         # App action 4: Scenario 2
         pg.click("#steps button:nth-child(5)"); rec("press Scenario 2", click(pg, "#b-spike"), "")
         t = wait_ui(pg, "spike", "document.querySelector('#k-spike').className.includes('bad')", 600)
-        rec("app shows MLR out of band again (clean data)", t is not None, mlr(st(pg)))
+        m = breach_shown(pg) if t is not None else None
+        rec("app shows MLR out of band again (clean data)", m is not None, m or mlr(st(pg)))
         t = wait_ui(pg, "ca ask", "document.querySelector('#f-spike li.wait')!==null", 1800)
         rec("app shows: options priced, waiting on the Chief Actuary", t is not None, f"{t}s")
         pg.screenshot(path=f"{OUT}/x5_waiting_ca_option.png")
