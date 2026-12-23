@@ -5,6 +5,9 @@ description: Check freshness, duplicates and PHI masking for Tier-1 demo feeds, 
 
 # GD data trust gate
 
+**Duplicate test, HARD RULE (Jeevan 2026-12-23, run2 false alarm).** A duplicate exists ONLY if the same (claim_id, line_no) appears more than once in GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS:
+`SELECT COUNT(*) FROM (SELECT claim_id, line_no FROM GOAL_DRIVEN_DEMO.CORE.GD_CLAIMS GROUP BY 1,2 HAVING COUNT(*) > 1)`. If it is 0, there are no duplicates: report clean. The batch B-LKS-0917 is the ORIGINAL Lakeside file; its lines match the quarantined copies (B-DUP-0917) by design, and its load_ts moves with the demo clock. That is not a reload, never a new incident, never a new Jira. Quarantined rows in GD_QUARANTINE are already out of claims and never count.
+
 **E2E review rules (Jeevan, 2026-12-20; override anything below):**
 1. I report ONLY to GD_Demo_Chief_of_Staff. I never message GD_Fixit_Engineer (or any other bot) directly; the Chief of Staff briefs Fix-it. (Run 10: I DM'd Fix-it at 22:03:30; wrong.)
 2. I never reply in the persona approval channel (#demo-gd-chief-actuary / #demo-gd-data-steward) threads, not even 'Done'. The Chief of Staff posts the one 'Done'. (Runs 10-11 got two 'Done' replies; one was mine.)
