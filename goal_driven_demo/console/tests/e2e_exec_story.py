@@ -178,7 +178,7 @@ def wait_ui(pg, label, js, timeout, every=5):
 stopped = False
 try:
     with sync_playwright() as p:
-        br = p.chromium.launch()
+        br = p.chromium.launch(headless=not os.environ.get("GD_HEADED"))  # GD_HEADED=1: a visible window, recorded by tools/record_window.py
         rd = os.environ.get("GD_RECORD_DIR")  # optional: record the console as video (walkthrough)
         vp = {"width": 1920, "height": 1080} if rd else {"width": 1440, "height": 900}
         ctx = br.new_context(viewport=vp, extra_http_headers={"Authorization": f'Snowflake Token="{T}"'}, **({"record_video_dir": rd, "record_video_size": vp} if rd else {}))
@@ -186,6 +186,17 @@ try:
             ctx.add_init_script(f"localStorage.setItem('gdx.theme', '{os.environ['GD_RECORD_THEME']}')")
         pg = ctx.new_page()
         pg.on("dialog", lambda dlg: dlg.accept())
+        sc_dir = os.environ.get("GD_SCREENCAST_DIR")  # optional: real video of the console via CDP screencast (light; no software video encoder)
+        if sc_dir:
+            os.makedirs(sc_dir, exist_ok=True)
+            import base64
+            cdp = ctx.new_cdp_session(pg)
+            def _frame(e, n=[0]):
+                n[0] += 1
+                open(os.path.join(sc_dir, f"{e['metadata']['timestamp']:.3f}.jpg"), "wb").write(base64.b64decode(e["data"]))
+                cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+            cdp.on("Page.screencastFrame", _frame)
+            cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70, "maxWidth": 1600, "maxHeight": 1000, "everyNthFrame": 2})
         pg.goto(B + "/"); pg.wait_for_selector("#trn li", state="attached", timeout=180000)
         rec("exec story loads (deployed SAR, /)", True, B)
         s = st(pg); rec("laptop agent live", s["agent"]["alive"], f"heartbeat {s['agent']['age_s']}s")
