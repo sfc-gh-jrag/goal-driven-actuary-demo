@@ -299,7 +299,8 @@ except StopRun as e:
 
 if not stopped:
     top = [m for m in [dict(x, _ch=c) for c in d.APPROVAL_CHS for x in d.since_marker(c)] if "[Decision]" in m.get("text", "") and m.get("thread_ts", m["ts"]) == m["ts"]]
-    kinds = {k: [m["ts"] for m in top if any(w in m["text"].lower() for w in ws)] for k, ws in d.DECISION_KINDS.items()}
+    # by channel too: the options post can say "no duplicates" (2026-12-24 fix1224a counted it as a 2nd cleanup ask)
+    kinds = {k: [m["ts"] for m in top if m.get("_ch") == d.DECISION_CH[k] and any(w in m["text"].lower() for w in ws)] for k, ws in d.DECISION_KINDS.items()}
     rec("one cleanup and one options request in Slack", all(len(v) == 1 for v in kinds.values()), str(kinds), final=True)
     # what an exec reads in Slack must be consistent: one "Done" per approval thread, and every $ figure a real option's
     import re as _re

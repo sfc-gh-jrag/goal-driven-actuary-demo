@@ -350,7 +350,8 @@ async def timings(request: Request):
         old = {}
     for x in body.get("steps", [])[:80]:
         k, o = x.get("step"), old.get(x.get("step"))
-        if not o or (x.get("seen") and not o.get("seen")):
+        if not o or (x.get("seen") and not o.get("seen")) or (not x.get("end") and o.get("end") and not o.get("seen")):
+            # the last case: a screen that found the step "done" just after the reset (stale) loses to one timing it open
             old[k] = x
         elif x.get("seen") == o.get("seen"):
             st = min(o.get("start") or 9e15, x.get("start") or 9e15)

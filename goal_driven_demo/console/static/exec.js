@@ -211,7 +211,10 @@
     tmLoad(); let dirty = false;
     items.forEach((it, i) => {
       const k = (ol.id || "f") + " · " + (i + 1) + " · " + it.w, lb = it.t.replace(/ · \d.*$/, "");  // stable key: a label change (Jira key, MLR) must not start a new, never-ending entry (2026-12-24)
-      const v = TM.steps[k];
+      let v = TM.steps[k];
+      // Right after a reset the screen can still show the last run as done for a moment: a step that goes back to
+      // not-done was never really done in this run, so drop that entry and time it again (2026-12-24: every step read 0 s)
+      if (v && v.e && !it.done) { delete TM.steps[k]; v = undefined; dirty = true; }
       if (!v && (i === firstOpen || it.done)) { TM.steps[k] = {s: Date.now(), e: it.done ? Date.now() : 0, seen: i === firstOpen, t: lb}; dirty = true; }
       else if (v && v.t !== lb) { v.t = lb; dirty = true; }
       else if (v && it.done && !v.e) { v.e = Date.now(); dirty = true; }
