@@ -1,0 +1,121 @@
+[
+ {
+  "id": "v00",
+  "title": "The Goal-Driven Health Plan",
+  "sub": "A target set once. Kept, close after close.",
+  "visual": "title",
+  "say": "Every health plan sets targets. Very few keep them. Between the meeting where a goal is agreed and the month it is missed, there are hundreds of signals nobody is watching. This is what it looks like when Snowflake's always-on agentic bots keep the goal, and people keep the decisions."
+ },
+ {
+  "id": "v01",
+  "title": "1 · The discussion",
+  "sub": "Q1 Medicare Advantage pricing review",
+  "visual": "console:meeting",
+  "say": "It starts where strategy really happens: a leadership conversation. In the quarterly pricing review, the Chief Actuary is clear. Hold medical loss ratio between eighty-six and eighty-seven percent through the twenty twenty-seven bid. Never go below the eighty-five percent C-M-S floor. And if it moves, tell me that week, with every option priced."
+ },
+ {
+  "id": "v02",
+  "title": "2 · The bot drafts the goal",
+  "sub": "Chief of Staff bot · reads the transcript",
+  "visual": "console:goal",
+  "say": "No one writes a ticket. The Chief of Staff bot reads the meeting transcript itself and drafts one precise goal: the target band, the floor as a hard guardrail, and how often it is checked. Every number cites the transcript line where it was said. Then the bot looks up who owns this kind of goal in the persona directory, finds the Chief Actuary, and sends the draft to her channel."
+ },
+ {
+  "id": "v03",
+  "title": "3 · Grounded in enterprise context",
+  "sub": "Business Ontology + semantic view in Snowflake",
+  "visual": "snowflake",
+  "say": "A goal is only as good as its definition. The bot uses how this enterprise measures M-L-R: rolling three months, including I-B-N-R, defined once in a Snowflake semantic view and published in the Business Ontology for Finance and Actuarial. One governed number, for every bot, every leader, every decision."
+ },
+ {
+  "id": "v04",
+  "title": "4 · A human approves",
+  "sub": "Slack · #demo-gd-chief-actuary",
+  "visual": "slack:goal",
+  "say": "And the bot does not decide what it works toward. The draft waits for the Chief Actuary in Slack. One reply, approve, and the goal is live, recorded with who approved it, when, and from which meeting."
+ },
+ {
+  "id": "v05",
+  "title": "5 · The goal goes live",
+  "sub": "Always on, from this moment",
+  "visual": "console:live",
+  "say": "From this moment the goal is always on. Not a dashboard someone has to open, but a commitment that is checked every weekday, and the moment the numbers move."
+ },
+ {
+  "id": "v06",
+  "title": "6 · The team assembles",
+  "sub": "Specialist bots, each with one job",
+  "visual": "console:team",
+  "say": "Behind it stands a team of specialist bots, each with one job. Data Quality protects the numbers. Trend Analyst finds what is driving cost. Reserving prices the options. Fin-Ops watches compute spend. And Fix-it repairs the code. The Chief of Staff bot coordinates them, and only calls the ones a problem actually needs."
+ },
+ {
+  "id": "v07",
+  "title": "Event 1 · A data problem",
+  "sub": "Injected for the demo: a resent claims file",
+  "visual": "console:breach1",
+  "say": "Now we inject two events, for the demo. The first: a claims vendor resends September's file, and thousands of claim lines load twice. Overnight, M-L-R jumps from eighty-six point eight to eighty-eight point four. Out of band. The bots detect it on their own."
+ },
+ {
+  "id": "v08",
+  "title": "Data first, never a guess",
+  "sub": "Jira · data incident",
+  "visual": "jira",
+  "say": "The bots don't rush to reprice the book. The first question is always: is this bad data, or real cost? Data Quality traces the jump to a duplicate batch of eighteen hundred forty-two claim lines, and opens Jira incident C-O-C-D seventy-nine with the evidence."
+ },
+ {
+  "id": "v09",
+  "title": "The Data Steward decides",
+  "sub": "Slack · #demo-gd-data-steward",
+  "visual": "slack:steward",
+  "say": "Nothing is deleted on a bot's say-so. The Claims Data Steward gets one clear decision: what happened, the impact, the risk. The steward approves. The duplicates are quarantined, never the original, and M-L-R is back at eighty-six point eight."
+ },
+ {
+  "id": "v10",
+  "title": "Fixed for good",
+  "sub": "GitHub · pull request · gated release",
+  "visual": "github",
+  "say": "Fixing today's data isn't enough. In parallel, the Fix-it bot opens pull request fifty-six, which stops a resent file from ever loading twice. The code owner reviews and merges it, and a gated release ships it to production. Fixed, and prevented."
+ },
+ {
+  "id": "v11",
+  "title": "Event 2 · A real cost problem",
+  "sub": "Injected for the demo: the next month-end close",
+  "visual": "console:breach2",
+  "say": "The second event is harder. The next month closes and M-L-R breaches again, at eighty-eight point seven. Again, the first specialist called is Data Quality, and this time every check passes. So the cost is real. Lakeside's outpatient infusion costs are running far above what was priced. Same goal, different cause, so the Chief of Staff calls Trend Analyst, Reserving and Fin-Ops."
+ },
+ {
+  "id": "v12",
+  "title": "Priced options; the Chief Actuary decides",
+  "sub": "Slack · #demo-gd-chief-actuary",
+  "visual": "slack:options",
+  "say": "The bots diagnose and recommend. Trend Analyst and Reserving price the options, in M-L-R points and dollars. Steering infusion to lower-cost sites of care cuts about two point four points, roughly one hundred eighteen million dollars a year, landing at eighty-six point five, inside the band. The narrow-network option would break the eighty-five percent floor, so it is refused. People decide: the Chief Actuary approves option one."
+ },
+ {
+  "id": "v13",
+  "title": "Action in the system of record",
+  "sub": "Clarity UM · Plan Operations",
+  "visual": "planops",
+  "say": "The decision lands where utilization management actually works, in the U-M application. The bots cannot switch it on themselves. The U-M Director reviews and accepts, and only then does the policy go live, flowing back into Snowflake about a minute later."
+ },
+ {
+  "id": "v14",
+  "title": "Watched, close after close",
+  "sub": "Realized savings vs. plan",
+  "visual": "console:monitor",
+  "say": "The goal isn't met when a number moves once. It's met when the fix is live and watched. At every close, the bots check realized savings against the plan, and three closes on, M-L-R is back at eighty-seven percent, inside the band. The Chief of Staff drafts the update for the next review."
+ },
+ {
+  "id": "v15",
+  "title": "How the goal stays intact",
+  "sub": "The goal-driven framework",
+  "visual": "framework",
+  "say": "That is the goal-driven framework. Goals come from leaders' own words, not from bots. Every goal is grounded in one governed definition. Specialists assemble around the problem, data first. Guardrails like the C-M-S floor are never crossed. And every action that matters is approved by the person accountable, in the tools they already use."
+ },
+ {
+  "id": "v16",
+  "title": "Set once. Kept every close.",
+  "sub": "Snowflake's always-on agentic bots",
+  "visual": "end",
+  "say": "One goal, drafted from one meeting. Two very different problems, detected, diagnosed and resolved. Snowflake's always-on agentic bots kept the goal intact, and people made every decision."
+ }
+]

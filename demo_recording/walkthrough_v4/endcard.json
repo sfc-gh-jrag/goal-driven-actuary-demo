@@ -1,0 +1,9 @@
+{
+ "e1": "2 events",
+ "e1s": "Injected for the demo: a duplicate claims file, then real cost",
+ "e2": "88.66% → 87.0%",
+ "e2s": "MA MLR back in the 86–87% band (OPT-1, ~$118.5M a year)",
+ "run": "cast_r1",
+ "jira": "COCD-79",
+ "pr": 56
+}
