@@ -357,6 +357,8 @@ async def timings(request: Request):
             ends = [e for e in (o.get("end"), x.get("end")) if e]
             en = min(ends) if ends else None
             old[k] = {**o, "start": st, "end": en, "done": bool(en), "secs": round(((en or time.time() * 1000) - st) / 1000)}
+        if x.get("label") and k in old:
+            old[k]["label"] = x["label"]  # the step's latest wording (its key is stable)
     steps = sorted(old.values(), key=lambda x: x.get("start") or 0)
     v = json.dumps({"run": run, "steps": steps[:120]})[:60000]
     q(f"MERGE INTO {CORE}.GD_CONSOLE_FACTS t USING (SELECT 'step_timings' k, %s v) s ON t.key = s.k "

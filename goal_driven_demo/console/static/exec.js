@@ -205,14 +205,15 @@
   const tmSave = () => { localStorage.setItem("gdx.tm." + TM.run, JSON.stringify(TM));
     if (Date.now() - tmSent > 15000) { tmSent = Date.now();
       fetch("/api/timings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({run: TM.run,
-        steps: Object.entries(TM.steps).map(([k, v]) => ({step: k, start: v.s, end: v.e || null, secs: Math.round(((v.e || Date.now()) - v.s) / 1000), done: !!v.e, seen: !!v.seen}))})}).catch(() => {}); } };
+        steps: Object.entries(TM.steps).map(([k, v]) => ({step: k, label: v.t || "", start: v.s, end: v.e || null, secs: Math.round(((v.e || Date.now()) - v.s) / 1000), done: !!v.e, seen: !!v.seen}))})}).catch(() => {}); } };
   const tmFmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
   function tmTrack(ol, items, firstOpen) {
     tmLoad(); let dirty = false;
     items.forEach((it, i) => {
-      const k = (ol.id || "f") + " · " + (i + 1) + " · " + it.w + ": " + it.t.replace(/ · \d.*$/, "");
+      const k = (ol.id || "f") + " · " + (i + 1) + " · " + it.w, lb = it.t.replace(/ · \d.*$/, "");  // stable key: a label change (Jira key, MLR) must not start a new, never-ending entry (2026-12-24)
       const v = TM.steps[k];
-      if (!v && (i === firstOpen || it.done)) { TM.steps[k] = {s: Date.now(), e: it.done ? Date.now() : 0, seen: i === firstOpen}; dirty = true; }
+      if (!v && (i === firstOpen || it.done)) { TM.steps[k] = {s: Date.now(), e: it.done ? Date.now() : 0, seen: i === firstOpen, t: lb}; dirty = true; }
+      else if (v && v.t !== lb) { v.t = lb; dirty = true; }
       else if (v && it.done && !v.e) { v.e = Date.now(); dirty = true; }
       it._tm = TM.steps[k];
     });
@@ -325,7 +326,7 @@
     flow($("#f-live"), [
       {k: "bot", w: "Chief of Staff Bot", t: "Logs the goal and starts watching", h: ["act", "cos", "snow"], d: "MLR is checked after every month-end close.", done: goalsLive, active: proposed},
       {k: "bot", w: "Chief of Staff Bot", t: "Briefs the Specialist Bots", h: ["brief", "cos", "dq", ["trend", "res", "fin", "fix"]], d: "Each one knows its part: Data Quality, Trend, Reserving, FinOps and Fix-it.", done: goalsLive, active: proposed},
-      {k: "sys", w: "Today", t: `MLR is ${mlr != null ? (+mlr).toFixed(1) : "86.8"}%, inside the band`, h: ["event", "snow", "cos"], d: "Nothing to do. The Chief of Staff Bot stays quiet when nothing changes.", done: goalsLive, active: goalsLive},
+      {k: "sys", w: "Today", t: `MLR is ${mlr != null ? (+mlr).toFixed(1) : "86.8"}%, ${mlr != null && (+mlr > 87 || +mlr < 86) ? "outside" : "inside"} the band`, h: ["event", "snow", "cos"], d: mlr != null && (+mlr > 87 || +mlr < 86) ? "Out of the 86–87% band: the goal watch alerts the Chief of Staff Bot (below)." : "Nothing to do. The Chief of Staff Bot stays quiet when nothing changes.", done: goalsLive, active: goalsLive},
     ]);
     $$("#roster span").forEach(s => s.classList.toggle("on", goalsLive));
     mlrSet("live", mlr);

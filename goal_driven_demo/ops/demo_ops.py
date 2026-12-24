@@ -2463,7 +2463,7 @@ if __name__ == "__main__":
         steps = sorted(t.get("steps", []), key=lambda x: -x["secs"])
         print(f"run {t.get('run')}: {len(steps)} steps, {sum(x['secs'] for x in steps) // 60} min in total")
         for x in steps:
-            print(f"  {x['secs'] // 60:3d}m {x['secs'] % 60:02d}s  {'done' if x['done'] else 'RUNNING'}  {x['step']}")
+            print(f"  {x['secs'] // 60:3d}m {x['secs'] % 60:02d}s  {'done' if x['done'] else 'RUNNING'}  {x['step']}{(': ' + x['label']) if x.get('label') else ''}")
         sys.exit(0)
     if cmd == "fixit-pr":
         k = sys.argv[2] if len(sys.argv) > 2 else ""
