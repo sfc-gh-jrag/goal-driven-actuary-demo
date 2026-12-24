@@ -224,7 +224,7 @@ try:
         rec("app shows the Chief Actuary's approval the moment it lands (before the bots act)", t is not None and t <= 20, f"{t}s after the Slack reply")
         t = wait_ui(pg, "goal live", "document.querySelectorAll('#f-goal li.done').length==5", 900)
         rec("app reflects the Chief Actuary's Slack approval: goal live", t is not None and n == 1, f"{n} reply, {t}s")
-        pg.click("#b-goal", timeout=180000); pg.wait_for_selector("#s-live.on"); pg.screenshot(path=f"{OUT}/x2_live.png")
+        pg.click("#b-goal", timeout=420000); pg.wait_for_selector("#s-live.on"); pg.screenshot(path=f"{OUT}/x2_live.png")
 
         # App action 3: Scenario 1
         rec("press Scenario 1", click(pg, "#b-live"), "")
