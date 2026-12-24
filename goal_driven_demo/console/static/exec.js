@@ -27,6 +27,7 @@
   let cur = +(ss.getItem("gdx.scr") || 0);
   SCR.forEach((s, i) => { const b = document.createElement("button"); b.textContent = (i + 1) + " · " + s.dataset.title; b.addEventListener("click", () => show(i)); $("#steps").appendChild(b); });
   function show(i) {
+    $$(".card.flow.lx .lexp").forEach(b => b.click());   // an expanded diagram closes when the screen changes
     cur = Math.max(0, Math.min(SCR.length - 1, i)); ss.setItem("gdx.scr", cur);
     SCR.forEach((s, k) => s.classList.toggle("on", k === cur));
     [...$("#steps").children].forEach((b, k) => b.classList.toggle("on", k === cur));
@@ -144,6 +145,13 @@
     const leg = document.createElement("div"); leg.className = "lleg";
     leg.innerHTML = '<span><i class="ls"></i>done</span><span><i class="ld"></i>happening now</span><span><i class="lb"></i>bot to bot</span><span><i class="la"></i>a person</span><span><i class="lg"></i>in a system</span>';
     card.appendChild(leg);
+    // Expand: the whole diagram fills the window for a room (Esc or the button again to close); stays mounted, no state lost
+    const ex = document.createElement("button"); ex.type = "button"; ex.className = "lexp"; ex.title = "Expand the diagram (Esc to close)";
+    ex.textContent = "⤢ Expand";
+    const setX = on => { card.classList.toggle("lx", on); document.body.classList.toggle("lx-open", on); ex.textContent = on ? "✕ Close" : "⤢ Expand"; };
+    ex.onclick = () => setX(!card.classList.contains("lx"));
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && card.classList.contains("lx")) setX(false); });
+    card.appendChild(ex);
     new ResizeObserver(() => { if (st._items) lanes(card, st._items, st._first); }).observe(st);
     return st;
   }
