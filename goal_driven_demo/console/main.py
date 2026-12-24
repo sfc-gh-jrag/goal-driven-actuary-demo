@@ -27,6 +27,8 @@ CORE = "GOAL_DRIVEN_DEMO.CORE"
 WH = "GOAL_DRIVEN_DEMO_WH"
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
+# build id = hash of the static files; an open tab reloads itself when this changes, so no screen runs old code after a deploy
+BUILD = __import__("hashlib").sha1(b"".join(p.read_bytes() for p in sorted(STATIC.iterdir()) if p.is_file() and p.suffix in (".js", ".css", ".html"))).hexdigest()[:12]
 STALE_AGENT_S = 45
 STALE_IDLE_AGENT_S = 25 * 60
 
@@ -286,7 +288,7 @@ def state(request: Request, fresh: bool = False):
         "pipeline": pipe, "monitor": mon, "options": opts, "mlr_history": mlr_hist,
         "agent": {"alive": age is not None and age < (STALE_IDLE_AGENT_S if idle else STALE_AGENT_S),
                   "idle": idle, "age_s": None if age is None else int(age)},
-        "viewer": "signed-in" if request.headers.get(CALLER_TOKEN_HEADER) else "local",
+        "viewer": "signed-in" if request.headers.get(CALLER_TOKEN_HEADER) else "local", "build": BUILD,
         **compute(sc, ev, f, pipe, cmds),
     }, default=str)))
 

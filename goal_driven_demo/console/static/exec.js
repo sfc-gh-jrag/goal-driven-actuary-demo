@@ -535,7 +535,11 @@
     try {
       const r = await fetch("/api/state", {cache: "no-store"});
       if (!r.ok) throw new Error();
-      S = await r.json(); render();
+      S = await r.json();
+      // a new console version went live: reload once (screen, theme and progress are kept in session/local storage)
+      if (S.build && window._gdBuild && S.build !== window._gdBuild) { location.reload(); return; }
+      window._gdBuild = window._gdBuild || S.build;
+      render();
     } catch (e) { const l = $("#live"); l.classList.add("off"); l.querySelector("span").textContent = "Offline"; }
   }
 
