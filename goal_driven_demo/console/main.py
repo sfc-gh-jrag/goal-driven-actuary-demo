@@ -31,6 +31,10 @@ STATIC = HERE / "static"
 BUILD = __import__("hashlib").sha1(b"".join(p.read_bytes() for p in sorted(STATIC.iterdir()) if p.is_file() and p.suffix in (".js", ".css", ".html"))).hexdigest()[:12]
 STALE_AGENT_S = 45
 STALE_IDLE_AGENT_S = 25 * 60
+# Facts freshness (2026-12-24): each agent fact source stamps its last write in fact 'src_at'. The screen shows how old the
+# live sources are and marks them stale past FACTS_STALE_S, so a stuck source is visible instead of silently old data.
+LIVE_SOURCES = ("slack_links", "bots_now", "bots_busy", "handoffs")
+FACTS_STALE_S = 20
 
 # cmd -> (runner, SQL or None). AGENT commands are executed by demo_ops.py console-agent on the laptop.
 COMMANDS = {
@@ -283,11 +287,19 @@ def state(request: Request, fresh: bool = False):
     hb = fv(f, "agent_heartbeat")
     age = time.time() - float(hb) if hb else None
     idle = fv(f, "agent_mode") == "idle"  # idle between demos: heartbeat every 20 min, wakes within seconds of a press
+    try:
+        src = json.loads(fv(f, "src_at") or "{}")
+    except ValueError:
+        src = {}
+    seen = [src[k] for k in LIVE_SOURCES if src.get(k)]
+    # the oldest live source (now, not when the cached read was taken): what the presenter sees is at most this old
+    facts_age = max(0, int(time.time() - min(seen))) if seen else None
     return JSONResponse(json.loads(json.dumps({
         "scorecard": sc, "sim": ctx[0] if ctx else {}, "events": ev, "facts": f, "commands": cmds,
         "pipeline": pipe, "monitor": mon, "options": opts, "mlr_history": mlr_hist,
         "agent": {"alive": age is not None and age < (STALE_IDLE_AGENT_S if idle else STALE_AGENT_S),
-                  "idle": idle, "age_s": None if age is None else int(age)},
+                  "idle": idle, "age_s": None if age is None else int(age),
+                  "facts_age_s": facts_age, "facts_stale": facts_age is not None and not idle and facts_age > FACTS_STALE_S},
         "viewer": "signed-in" if request.headers.get(CALLER_TOKEN_HEADER) else "local", "build": BUILD,
         **compute(sc, ev, f, pipe, cmds),
     }, default=str)))

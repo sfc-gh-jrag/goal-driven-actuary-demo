@@ -1543,6 +1543,7 @@ class _Sf:
             try:
                 if self.c is None or self.c.is_closed():
                     self.c = snowflake.connector.connect(connection_name=CONN, client_session_keep_alive=True)
+                    _OWN_SESSIONS.add(str(self.c.session_id))
                     self.c.cursor().execute("USE WAREHOUSE GOAL_DRIVEN_DEMO_WH")
                 with self.c.cursor(snowflake.connector.DictCursor) as cur:
                     cur.execute(sql, params)
@@ -1674,13 +1675,11 @@ SNOWSIGHT = "https://app.snowflake.com/sfsenorthamerica/hcls_demo"
 # The bots' own SQL, for the console's "see it in Snowflake" links. Our plumbing (the console tables, the fingerprint
 # poll, session setup) is left out, so what shows is the work: duplicate checks, the cleanup, the option model, MLR reads.
 _SF_SKIP = ("GD_CONSOLE_", "QUERY_HISTORY", "INFORMATION_SCHEMA", "CURRENT_SESSION", "SYSTEM$", "GD_SIM_RESET", "GET_DDL")
-_SF_SESSION = None
 
 
 def snowflake_queries(sf, f, after, before=None):
-    global _SF_SESSION
-    if _SF_SESSION is None:
-        _SF_SESSION = sf.q("SELECT CURRENT_SESSION() s")[0]["S"]
+    sf.q("SELECT 1")  # connects this worker's session first, so it is in _OWN_SESSIONS
+    own = sorted(_OWN_SESSIONS)
     # A bot's SQL comes from a short CLI session with a few statements; our pollers run hundreds in a few long sessions.
     rows = sf.q("SELECT * FROM (SELECT query_id, query_text, query_type, rows_produced, total_elapsed_time ms, execution_status st, "
                 "start_time, DATE_PART(epoch_second, start_time) ts, COUNT(*) OVER (PARTITION BY session_id) per_session, user_name "
@@ -1688,9 +1687,9 @@ def snowflake_queries(sf, f, after, before=None):
                 "WAREHOUSE_NAME => 'GOAL_DRIVEN_DEMO_WH', END_TIME_RANGE_START => %s::TIMESTAMP_LTZ, "
                 "END_TIME_RANGE_END => COALESCE(%s::TIMESTAMP_LTZ, CURRENT_TIMESTAMP()), RESULT_LIMIT => 10000)) "
                 "WHERE (user_name = CURRENT_USER() OR (user_name LIKE 'SNOWFLAKE$APPLICATION_SERVICE%%' AND query_text ILIKE 'CALL %%GD_SIM_%%')) "
-                "AND session_id <> %s AND query_text NOT ILIKE 'SELECT 1%%' "
+                f"AND session_id::STRING NOT IN ({','.join(['%s'] * len(own))}) AND query_text NOT ILIKE 'SELECT 1%%' "
                 "AND query_type IN ('SELECT','CALL','INSERT','UPDATE','MERGE','DELETE','CREATE_TABLE_AS_SELECT')) "
-                "WHERE per_session <= 12 OR query_type = 'CALL' ORDER BY start_time DESC", (after, before, _SF_SESSION))
+                "WHERE per_session <= 12 OR query_type = 'CALL' ORDER BY start_time DESC", (after, before, *own))
     rows = [r for r in rows if not any(k in (r["QUERY_TEXT"] or "").upper() for k in _SF_SKIP)][:15]
     url = lambda r: f"{SNOWSIGHT}/#/compute/history/queries/{r['QUERY_ID']}/detail"
     n = lambda r: int(r["ROWS_PRODUCED"] or 0)
@@ -1703,151 +1702,224 @@ def snowflake_queries(sf, f, after, before=None):
     f["sf_mlr"] = (("MLR" if mlr else ""), url(mlr) if mlr else None)
 
 
+# Fact sources (2026-12-24: the refresh used to join every source before one write, so the console waited on the slowest,
+# Jira 2-5 s and up to 30 s, and its data was 10-15 s old). Now each source is its own long-lived worker on its own cadence
+# and its result goes to one writer the moment it has it; a slow source never holds the others back. Each worker has its own
+# Snowflake session (one connector session must not be shared across threads). A result read for an earlier reset, or one
+# that lands while a reset is clearing the facts, is dropped: writing it would put the last run's facts back.
+_SRC_Q, _SRC_STARTED, _SRC_ACTIVE_UNTIL, _SRC_AT, _NET_ERRS = None, False, 0, {}, []
+_OWN_SESSIONS = set()   # the agent's own Snowflake sessions, left out of the console's "the bots' queries" list
+BOTS_NAMES = {"gd-demo-chief-of-staff": "Chief of Staff Bot", "gd-data-quality-lineage": "Data Quality Bot", "gd-trend-analyst": "Trend Analyst Bot",
+              "gd-reserving": "Reserving Bot", "gd-finops": "FinOps Bot", "gd-fixit-engineer": "Fix-it Bot"}
+
+
+def _src_epoch():
+    lr = load_state("last_reset.json") or {}
+    return None if lr.get("running") else lr.get("at", "1970-01-01T00:00:00Z")
+
+
+def _src_writer():
+    import queue
+    sf = _Sf()
+    while True:
+        name, epoch, facts = _SRC_Q.get()
+        batch = [(name, epoch, facts)]
+        try:  # coalesce whatever else arrived meanwhile: one MERGE, not one per source
+            while True:
+                batch.append(_SRC_Q.get_nowait())
+        except queue.Empty:
+            pass
+        out, now = {}, _src_epoch()
+        for n, ep, fs in batch:
+            if ep != now:
+                continue  # read for another reset, or a reset is running
+            out.update(fs); _SRC_AT[n] = int(time.time())
+        if not out:
+            continue
+        out["src_at"] = (json.dumps(_SRC_AT), None)
+        try:
+            set_facts(sf, out)
+        except Exception as e:  # noqa: BLE001 - the source writes again on its next pass
+            print(time.strftime("%H:%M:%S"), "facts write:", str(e)[:200], flush=True)
+
+
+def _src_worker(name, every, fn):
+    sf = _Sf()
+    while True:
+        t0 = time.time()
+        epoch = _src_epoch()
+        if epoch is not None and time.time() < _SRC_ACTIVE_UNTIL:
+            f = {}
+            try:
+                fn(f, sf, epoch)
+            except BaseException as e:  # noqa: BLE001 - gd_mcp raises SystemExit on MCP errors; one source failing never stops the others
+                if isinstance(e, KeyboardInterrupt):
+                    raise
+                print(time.strftime("%H:%M:%S"), f"facts {name}:", str(e)[:200], flush=True)
+                if any(k in str(e) for k in ("nodename nor servname", "Name or service not known", "i/o timeout", "error connecting",
+                                             "Network is unreachable", "timed out")):
+                    _NET_ERRS.append((time.time(), name))
+            if f:
+                _SRC_Q.put((name, epoch, f))
+        time.sleep(max(0.5, every - (time.time() - t0)))
+
+
+def slack_links(f, sf, after):
+    for ch in SLACK_CHANNELS:
+        for m in since_marker(ch):
+            t = m.get("text", "")
+            key = None
+            if t.startswith(PROPOSAL_TAG):  # in whichever channel the persona directory gave the owner
+                key = "slack_proposals"
+            elif ch == OFFICE_CH and "[Kickoff]" in t[:24]:
+                key = "slack_kickoff"
+            elif ch == OFFICE_CH and "plan" in t[:160].lower() and "[Kickoff]" not in t and "tracking whether" not in t:
+                key = "slack_plan"
+            elif ch in APPROVAL_CHS and "[Decision]" in t:
+                key = "slack_dq_decision" if ch == DS_CH else "slack_options_decision"
+            if key and (key not in f or key in ("slack_plan", "slack_options_decision")):
+                if key == "slack_proposals" and key in f:
+                    continue  # link the first proposal
+                f[key] = (None, permalink(ch, m["ts"]))
+            # The person's own approval, the moment it lands (the app shows it before the bots act on it)
+            ak = {"slack_proposals": "approved_goal", "slack_dq_decision": "approved_cleanup",
+                  "slack_options_decision": "approved_options"}.get(key)
+            if ak and ak not in f and m.get("reply_count"):
+                for r in thread_replies(ch, m["ts"]):
+                    rt = (r.get("text") or "").strip()
+                    if not rt.startswith("[CoS]") and re.match(r"^(approve|confirm|yes)\b", rt, re.I):
+                        f[ak] = (r["ts"], permalink(ch, r["ts"]))
+                        break
+
+def bots_busy(f, sf, after):
+    """Which demo bots are mid-task (the app warns before a Reset, which would wait for them)."""
+    names = {"gd-demo-chief-of-staff": "Chief of Staff Bot", "gd-data-quality-lineage": "Data Quality Bot", "gd-trend-analyst": "Trend Analyst Bot",
+             "gd-reserving": "Reserving Bot", "gd-finops": "FinOps Bot", "gd-fixit-engineer": "Fix-it Bot"}
+    busy = sorted({names.get(t.get("personaId"), "A demo bot") for t in run_tasks() if t.get("working") or t.get("status") == "running"})
+    f["bots_busy"] = (json.dumps(busy), None)
+
+def handoffs(f, sf, after):
+    """The bots' real hand-offs since the reset, from their conversations: 'GD_<sender> says: ...' lands in the
+    receiver's conversation. The app draws only these, so every line on screen is one that happened."""
+    bot = {"gd-demo-chief-of-staff": "cos", "gd-data-quality-lineage": "dq", "gd-trend-analyst": "trend",
+           "gd-reserving": "res", "gd-finops": "fin", "gd-fixit-engineer": "fix"}
+    since = datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp() * 1000
+    with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=10) as r:
+        ss = [x for x in json.load(r)["sessions"] if x.get("personaId") in bot and (x.get("createdAt") or 0) > since]
+    out, now = [], time.time() * 1000
+    for x in sorted(ss, key=lambda x: x["createdAt"]):
+        t = x.get("title") or ""
+        # the address names the sender exactly (ahp-session:/peer/<from>/<to>/...); the title is renamed by topic
+        u = (x.get("uri") or "").split("/")
+        frm = bot.get(u[2]) if len(u) > 3 and u[1] == "peer" else None
+        out.append({"from": frm or "agent", "to": bot[x["personaId"]],
+                    "at": int(x["createdAt"] / 1000), "last": int((x.get("lastAt") or x["createdAt"]) / 1000),
+                    "live": now - (x.get("lastAt") or 0) < 60000, "t": t.split(" says:", 1)[-1].strip()[:80]})
+    # story events in real time, so the app can window hand-offs (event_ts is account-zone NTZ)
+    marks = {r["T"]: int(time.time()) - int(r["AGE"]) for r in sf.q(
+        f"SELECT event_type t, DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) age FROM {CORE}.GD_SIM_EVENTS "
+        "WHERE event_type IN ('FEED_RESEND','REMEDIATE_BATCH','FEB_CLOSE','DRAFT_OPTIONS','FAST_FORWARD') GROUP BY 1")}
+    f["handoffs"] = (json.dumps({"h": out[-60:], "marks": marks}), None)
+
+def part1_wrap(f, sf, after):
+    """Part 1 is over once the Chief of Staff Bot has posted its Part 1 wrap-up (Scenario 2 waits for it)."""
+    msgs = [m for m in channel_messages(OFFICE_CH) if float(m["ts"]) > datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp()]
+    f["p1_wrap"] = ("true" if any("part 1 done" in (m.get("text") or "").lower() for m in msgs) else "false", None)
+
+def jira_link(f, sf, after):
+    inc = jira_issues(JIRA_RUN_JQL + ' AND labels = "gd-data-incident" ORDER BY created DESC')
+    if inc:
+        i = inc[0]
+        f["jira"] = (f"{i['key']} {i['fields']['status']['name']}", JIRA_BROWSE + i["key"])
+
+def github(f, sf, after):
+    prs = gh_json("pr", "list", "-R", GH_REPO, "--state", "all", "--head", FIX_BRANCH, "-L", "3",
+                  "--json", "number,url,state,mergedAt,createdAt,mergeCommit") or []
+    prs = [p for p in prs if p["createdAt"] >= after[:19]]
+    if prs:
+        p = prs[0]
+        f["pr"] = (f"#{p['number']} {p['state'].lower()}", p["url"])
+        f["pr_merged"] = ("true" if p.get("mergedAt") else "false", None)
+        sha = (p.get("mergeCommit") or {}).get("oid")
+        run = latest_run("dcm_deploy_prod.yml", after[:19], sha) if sha else None
+        if run:  # only the release of this run's merged fix, never the reset's own restore commit
+            f["deploy_run"] = (f"{run['status']} {run.get('conclusion') or ''}".strip(), run["url"])
+
+def guard(f, sf, after):
+    ddl = sf.q("SELECT GET_DDL('PROCEDURE','GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)') d")[0]["D"] or ""
+    f["guard_deployed"] = ("true" if GUARD_TEXT in ddl else "false", None)
+
+def plan_ops(f, sf, after):
+    c1, acts = app("GET", "/api/actions")
+    c2, pols = app("GET", "/api/policies")
+    if c1 == 200 and isinstance(acts, list):
+        a = next((x for x in acts if x.get("option_id") == "OPT-1"), None)
+        f["ops_action_status"] = ((a or {}).get("status"), APP)
+    if c2 == 200 and isinstance(pols, list):
+        p = next((x for x in pols if x.get("option_id") == "OPT-1"), None)
+        f["ops_policy_status"] = ((p or {}).get("policy_status"), APP)
+
+
+def bots_now(f, sf, after):
+    """Which demo bot is mid-turn right now, on what and since when, from each bot's own turn log (a turn with no end yet).
+    Read-only; the console's status bar shows it, so the presenter sees the work itself, not only the step."""
+    import sqlite3
+    since = datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp() * 1000
+    out = []
+    for bot, name in BOTS_NAMES.items():
+        db = os.path.expanduser(f"~/.snowflake/bots/bots/{bot}/sessions.db")
+        if not os.path.exists(db):
+            continue
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            # an unended turn older than 30 min is an orphan (a crashed turn), not work in progress
+            for st, title in c.execute("SELECT t.started_at, s.title FROM turns t JOIN sessions s ON s.uri = t.session_uri "
+                                       "WHERE t.ended_at IS NULL AND t.started_at > ? AND t.started_at > ? ORDER BY 1",
+                                       (since, time.time() * 1000 - 30 * 60000)).fetchall():
+                t = re.sub(r"^(\[GD run\]|Goal \u00b7)\s*", "", (title or "").split(" says:", 1)[-1].strip())
+                out.append({"bot": bot, "name": name, "topic": t[:90], "since": int(st / 1000)})
+        finally:
+            c.close()
+    f["bots_now"] = (json.dumps(out), None)
+
+
+def _feed(f, sf, after):
+    f["feed"] = (json.dumps(live_feed()), None)
+
+
+def _sf_queries(f, sf, after):
+    snowflake_queries(sf, f, after)
+
+
+# (name, seconds between reads, fn). The Slack readers keep the old 5-6 s pace (Slack rate limits, 2026-12-23).
+FACT_SOURCES = (("slack_links", 5, slack_links), ("part1_wrap", 5, part1_wrap), ("feed", 6, _feed), ("jira_link", 5, jira_link),
+                ("github", 5, github), ("plan_ops", 4, plan_ops), ("bots_busy", 3, bots_busy), ("bots_now", 2, bots_now),
+                ("handoffs", 3, handoffs), ("guard", 5, guard), ("sf_queries", 5, _sf_queries))
+
+
 def refresh_console_facts(sf, slow):
+    """The fast facts for the agent loop's own write; the slow sources run on their own workers (above) and never block it."""
+    global _SRC_Q, _SRC_STARTED, _SRC_ACTIVE_UNTIL
+    import queue
     f = {"agent_heartbeat": (f"{time.time():.0f}", None), "plan_ops_url": ("Plan Operations", APP)}
     goals = [g for g in demo_goals() if g.get("status") == "active"]
     f["goals_live"] = (len(goals), None)
+    _SRC_ACTIVE_UNTIL = time.time() + 30   # the workers read only while this loop is active (idle between demos: no reads)
+    if not _SRC_STARTED:
+        _SRC_STARTED, _SRC_Q = True, queue.Queue()
+        threading.Thread(target=_src_writer, daemon=True, name="facts-writer").start()
+        for n, every, fn in FACT_SOURCES:
+            threading.Thread(target=_src_worker, args=(n, every, fn), daemon=True, name="facts-" + n).start()
     lr = load_state("last_reset.json") or {}
     if not slow or lr.get("running"):  # a reset is clearing the facts: writing any now would put the last run's back
         return f
-    after = lr.get("at", "1970-01-01T00:00:00Z")
-
-    def part(fn):  # one source failing (MCP token, gh, Slack) must not stop the others or the agent
-        try:
-            fn()
-        except BaseException as e:  # noqa: BLE001 - gd_mcp raises SystemExit on MCP errors
-            if isinstance(e, KeyboardInterrupt):
-                raise
-            print(time.strftime("%H:%M:%S"), f"facts {fn.__name__}:", str(e)[:200], flush=True)
-            if any(k in str(e) for k in ("nodename nor servname", "Name or service not known", "i/o timeout", "error connecting",
-                                         "Network is unreachable", "timed out")):
-                net_errs.append(fn.__name__)
-
-    def slack_links():
-        for ch in SLACK_CHANNELS:
-            for m in since_marker(ch):
-                t = m.get("text", "")
-                key = None
-                if t.startswith(PROPOSAL_TAG):  # in whichever channel the persona directory gave the owner
-                    key = "slack_proposals"
-                elif ch == OFFICE_CH and "[Kickoff]" in t[:24]:
-                    key = "slack_kickoff"
-                elif ch == OFFICE_CH and "plan" in t[:160].lower() and "[Kickoff]" not in t and "tracking whether" not in t:
-                    key = "slack_plan"
-                elif ch in APPROVAL_CHS and "[Decision]" in t:
-                    key = "slack_dq_decision" if ch == DS_CH else "slack_options_decision"
-                if key and (key not in f or key in ("slack_plan", "slack_options_decision")):
-                    if key == "slack_proposals" and key in f:
-                        continue  # link the first proposal
-                    f[key] = (None, permalink(ch, m["ts"]))
-                # The person's own approval, the moment it lands (the app shows it before the bots act on it)
-                ak = {"slack_proposals": "approved_goal", "slack_dq_decision": "approved_cleanup",
-                      "slack_options_decision": "approved_options"}.get(key)
-                if ak and ak not in f and m.get("reply_count"):
-                    for r in thread_replies(ch, m["ts"]):
-                        rt = (r.get("text") or "").strip()
-                        if not rt.startswith("[CoS]") and re.match(r"^(approve|confirm|yes)\b", rt, re.I):
-                            f[ak] = (r["ts"], permalink(ch, r["ts"]))
-                            break
-
-    def bots_busy():
-        """Which demo bots are mid-task (the app warns before a Reset, which would wait for them)."""
-        names = {"gd-demo-chief-of-staff": "Chief of Staff Bot", "gd-data-quality-lineage": "Data Quality Bot", "gd-trend-analyst": "Trend Analyst Bot",
-                 "gd-reserving": "Reserving Bot", "gd-finops": "FinOps Bot", "gd-fixit-engineer": "Fix-it Bot"}
-        busy = sorted({names.get(t.get("personaId"), "A demo bot") for t in run_tasks() if t.get("working") or t.get("status") == "running"})
-        f["bots_busy"] = (json.dumps(busy), None)
-
-    def handoffs():
-        """The bots' real hand-offs since the reset, from their conversations: 'GD_<sender> says: ...' lands in the
-        receiver's conversation. The app draws only these, so every line on screen is one that happened."""
-        bot = {"gd-demo-chief-of-staff": "cos", "gd-data-quality-lineage": "dq", "gd-trend-analyst": "trend",
-               "gd-reserving": "res", "gd-finops": "fin", "gd-fixit-engineer": "fix"}
-        since = datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp() * 1000
-        with urllib.request.urlopen(SNOWBOTS + "/sessions", timeout=10) as r:
-            ss = [x for x in json.load(r)["sessions"] if x.get("personaId") in bot and (x.get("createdAt") or 0) > since]
-        out, now = [], time.time() * 1000
-        for x in sorted(ss, key=lambda x: x["createdAt"]):
-            t = x.get("title") or ""
-            # the address names the sender exactly (ahp-session:/peer/<from>/<to>/...); the title is renamed by topic
-            u = (x.get("uri") or "").split("/")
-            frm = bot.get(u[2]) if len(u) > 3 and u[1] == "peer" else None
-            out.append({"from": frm or "agent", "to": bot[x["personaId"]],
-                        "at": int(x["createdAt"] / 1000), "last": int((x.get("lastAt") or x["createdAt"]) / 1000),
-                        "live": now - (x.get("lastAt") or 0) < 60000, "t": t.split(" says:", 1)[-1].strip()[:80]})
-        # story events in real time, so the app can window hand-offs (event_ts is account-zone NTZ)
-        marks = {r["T"]: int(time.time()) - int(r["AGE"]) for r in sf.q(
-            f"SELECT event_type t, DATEDIFF(second, MAX(event_ts), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ) age FROM {CORE}.GD_SIM_EVENTS "
-            "WHERE event_type IN ('FEED_RESEND','REMEDIATE_BATCH','FEB_CLOSE','DRAFT_OPTIONS','FAST_FORWARD') GROUP BY 1")}
-        f["handoffs"] = (json.dumps({"h": out[-60:], "marks": marks}), None)
-
-    def part1_wrap():
-        """Part 1 is over once the Chief of Staff Bot has posted its Part 1 wrap-up (Scenario 2 waits for it)."""
-        msgs = [m for m in channel_messages(OFFICE_CH) if float(m["ts"]) > datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp()]
-        f["p1_wrap"] = ("true" if any("part 1 done" in (m.get("text") or "").lower() for m in msgs) else "false", None)
-
-    def jira_link():
-        inc = jira_issues(JIRA_RUN_JQL + ' AND labels = "gd-data-incident" ORDER BY created DESC')
-        if inc:
-            i = inc[0]
-            f["jira"] = (f"{i['key']} {i['fields']['status']['name']}", JIRA_BROWSE + i["key"])
-
-    def github():
-        prs = gh_json("pr", "list", "-R", GH_REPO, "--state", "all", "--head", FIX_BRANCH, "-L", "3",
-                      "--json", "number,url,state,mergedAt,createdAt,mergeCommit") or []
-        prs = [p for p in prs if p["createdAt"] >= after[:19]]
-        if prs:
-            p = prs[0]
-            f["pr"] = (f"#{p['number']} {p['state'].lower()}", p["url"])
-            f["pr_merged"] = ("true" if p.get("mergedAt") else "false", None)
-            sha = (p.get("mergeCommit") or {}).get("oid")
-            run = latest_run("dcm_deploy_prod.yml", after[:19], sha) if sha else None
-            if run:  # only the release of this run's merged fix, never the reset's own restore commit
-                f["deploy_run"] = (f"{run['status']} {run.get('conclusion') or ''}".strip(), run["url"])
-
-    def guard():
-        ddl = sf.q("SELECT GET_DDL('PROCEDURE','GOAL_DRIVEN_DEMO.INTAKE.LOAD_INBOX_BATCH(VARCHAR)') d")[0]["D"] or ""
-        f["guard_deployed"] = ("true" if GUARD_TEXT in ddl else "false", None)
-
-    def plan_ops():
-        c1, acts = app("GET", "/api/actions")
-        c2, pols = app("GET", "/api/policies")
-        if c1 == 200 and isinstance(acts, list):
-            a = next((x for x in acts if x.get("option_id") == "OPT-1"), None)
-            f["ops_action_status"] = ((a or {}).get("status"), APP)
-        if c2 == 200 and isinstance(pols, list):
-            p = next((x for x in pols if x.get("option_id") == "OPT-1"), None)
-            f["ops_policy_status"] = ((p or {}).get("policy_status"), APP)
-
-    # The sources are independent: read them at the same time, so a refresh costs the slowest one, not the sum.
-    # guard() uses Snowflake, and one connector session must not be shared across threads: it gets its own.
-    global _FEED_AT
-    net_errs = []
-    fns = [slack_links, jira_link, github, plan_ops, bots_busy, handoffs, part1_wrap]
-    if time.time() - _FEED_AT > 6:  # Slack rate limits: the feed refreshes every 6 s
-        _FEED_AT = time.time()
-        fns.append(lambda: f.__setitem__("feed", (json.dumps(live_feed()), None)))
-    ts = [threading.Thread(target=part, args=(fn,), daemon=True) for fn in fns]
-    for t in ts:
-        t.start()
-    # A person's approval shows the moment Slack has it: write it before waiting on Jira/GitHub/Plan Ops, which can each
-    # take up to 30 s (2026-12-22: a slow Jira MCP held an options approval back 22-35 s past the app's 20 s promise).
-    ts[0].join(timeout=15)
-    early = {k: v for k, v in f.items() if k.startswith(("approved_", "slack_"))}
-    if early:
-        try:
-            set_facts(sf, early)
-        except Exception as e:  # noqa: BLE001 - the full write below retries it
-            print(time.strftime("%H:%M:%S"), "facts early write:", str(e)[:200], flush=True)
-    part(guard)
-    part(lambda: snowflake_queries(sf, f, after))
-    for t in ts:
-        t.join(timeout=30)
     # outage handling (2026-12-20: home DNS dropped for 1-2 min at a time and a bot's turn stalled 25 min):
     # tell the app, and once the connection is back, nudge each demo bot that went quiet mid-step, once per outage
+    _NET_ERRS[:] = [e for e in _NET_ERRS if time.time() - e[0] < 20]
     net = load_state("net.json") or {}
-    if len(set(net_errs)) >= 2:
+    if len({n for _, n in _NET_ERRS}) >= 2:
         if not net.get("down_since"):
-            net = {"down_since": time.time()}; print(time.strftime("%H:%M:%S"), "network: lost (", ", ".join(sorted(set(net_errs))), ")", flush=True)
+            net = {"down_since": time.time()}; print(time.strftime("%H:%M:%S"), "network: lost (", ", ".join(sorted({n for _, n in _NET_ERRS})), ")", flush=True)
         f["net_down"] = (str(int(net["down_since"])), None)
     elif net.get("down_since"):
         f["net_down"] = ("", None)

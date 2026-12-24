@@ -202,13 +202,15 @@
   const runKey = () => { try { return (JSON.parse(F("reset_progress").value || "{}")._at) || "run"; } catch (e) { return "run"; } };
   let TM = {run: null, steps: {}}, tmSent = 0;
   const tmLoad = () => { const r = runKey(); if (TM.run !== r) { TM = JSON.parse(localStorage.getItem("gdx.tm." + r) || "null") || {run: r, steps: {}}; } };
-  const tmSave = () => { localStorage.setItem("gdx.tm." + TM.run, JSON.stringify(TM));
-    if (Date.now() - tmSent > 15000) { tmSent = Date.now();
+  // force: a step just finished, so send at once (2026-12-24: the run's last step stayed RUNNING, because the story ended
+  // inside the 15 s throttle and its done entry was never posted)
+  const tmSave = force => { localStorage.setItem("gdx.tm." + TM.run, JSON.stringify(TM));
+    if (force || Date.now() - tmSent > 15000) { tmSent = Date.now();
       fetch("/api/timings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({run: TM.run,
         steps: Object.entries(TM.steps).map(([k, v]) => ({step: k, label: v.t || "", start: v.s, end: v.e || null, secs: Math.round(((v.e || Date.now()) - v.s) / 1000), done: !!v.e, seen: !!v.seen}))})}).catch(() => {}); } };
   const tmFmt = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
   function tmTrack(ol, items, firstOpen) {
-    tmLoad(); let dirty = false;
+    tmLoad(); let dirty = false, ended = false;
     items.forEach((it, i) => {
       const k = (ol.id || "f") + " · " + (i + 1) + " · " + it.w, lb = it.t.replace(/ · \d.*$/, "");  // stable key: a label change (Jira key, MLR) must not start a new, never-ending entry (2026-12-24)
       let v = TM.steps[k];
@@ -217,10 +219,10 @@
       if (v && v.e && !it.done) { delete TM.steps[k]; v = undefined; dirty = true; }
       if (!v && (i === firstOpen || it.done)) { TM.steps[k] = {s: Date.now(), e: it.done ? Date.now() : 0, seen: i === firstOpen, t: lb}; dirty = true; }
       else if (v && v.t !== lb) { v.t = lb; dirty = true; }
-      else if (v && it.done && !v.e) { v.e = Date.now(); dirty = true; }
+      else if (v && it.done && !v.e) { v.e = Date.now(); dirty = ended = true; }
       it._tm = TM.steps[k];
     });
-    if (dirty || firstOpen >= 0) tmSave();
+    if (dirty || firstOpen >= 0) tmSave(ended);
   }
   function tmLabel(it, isCur) {
     const v = it._tm; if (!v) return "";
@@ -448,6 +450,16 @@
       const n = $("#now"); n.className = "now " + kind; $("#nowwho").textContent = who; $("#nowwhat").textContent = what;
       const a = $("#nowlink"); a.hidden = !link; if (link) a.href = link;
     };
+    // Who is working right now and for how long, from the bots' own turn logs (2026-12-24: the bar said what the step
+    // waits on, never which bot was mid-turn), plus how old the live facts are, marked stale past the server's limit.
+    let botsNow = []; try { botsNow = JSON.parse(F("bots_now").value || "[]"); } catch (e) {}
+    const nb = $("#nowbot"), nf = $("#nowfresh");
+    nb.hidden = !botsNow.length || resetting();
+    nb.innerHTML = botsNow.sort((a, b) => a.since - b.since).slice(0, 3).map(x => `<span><b>${esc(x.name.replace(/ Bot$/, ""))}</b> ${esc(x.topic)} · ${tmFmt(Date.now() - x.since * 1000)}</span>`).join("");
+    const fa = S.agent.facts_age_s;
+    nf.hidden = fa == null || !S.agent.alive || resetting();
+    nf.className = "now-fresh" + (S.agent.facts_stale ? " stale" : "");
+    nf.textContent = (S.agent.facts_stale ? "Stale · " : "") + "updated " + tmFmt(fa * 1000) + " ago";
     const netDown = +F("net_down").value || 0;
     if (netDown && !resetting()) nowSet("off", "Connection lost", `The laptop can't reach Slack, Jira or GitHub (since ${new Date(netDown * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}). The bots pick up where they left off when it's back.`);
     else if (!S.agent.alive) nowSet("off", "Demo offline", "The laptop helper isn't running, so nothing will move. Start it before presenting.");
