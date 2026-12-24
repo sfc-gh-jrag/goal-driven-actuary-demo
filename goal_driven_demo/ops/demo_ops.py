@@ -1934,8 +1934,31 @@ def run_progress():
         nxt = "part2: Data Quality was asked. Once it answers clean, brief Trend, Reserving and FinOps (gd-goal-steward steps 2-5)."
     else:
         nxt = "Specialists are briefed for this breach: wait for their replies, then the options [Decision]." if part == "part2" else "Part 1 is in progress."
+    # later stages, from the same recorded facts the console shows (2026-12-24: this stopped at 'briefed', so a finished
+    # run looked stalled to the status routine for 30+ minutes)
+    fx = {r["KEY"]: r["V"] for r in sf.q(f"SELECT key, COALESCE(value, url) v FROM {CONSOLE_FACTS}")}
+    done_ev = {"DRAFT_OPTIONS", "FAST_FORWARD"} & set(ev)
+    stage = None
+    if part == "part2":
+        if "FAST_FORWARD" in done_ev or fx.get("epilogue"):
+            stage = "finished: the three closes after the policy are in (story complete)"
+        elif fx.get("monitoring"):
+            stage = "policy active and monitoring on; the closes after it are next"
+        elif (fx.get("ops_action_status") or "").upper() in ("ACCEPTED", "ENABLED"):
+            stage = "UM Director accepted; the Chief of Staff activates the policy and monitoring next"
+        elif fx.get("approved_options"):
+            stage = "Chief Actuary approved; handed to the UM team, waiting on the UM Director in the UM application"
+        elif fx.get("slack_options_decision"):
+            stage = "options [Decision] posted; waiting on the Chief Actuary's reply in Slack"
+    elif part == "part1":
+        if fx.get("pr_merged") == "true" and fx.get("guard_deployed") == "true" and fx.get("approved_cleanup"):
+            stage = "Part 1 done: cleanup approved and the code fix released"
+        elif fx.get("slack_dq_decision"):
+            stage = "cleanup [Decision] posted and Fix-it on the code fix; waiting on the Data Steward and the code owner"
+    if stage:
+        nxt = stage
     print(json.dumps({"run_started": at, "story_part": part, "conversations_since_this_breach": conv,
-                      "options_drafted": opts, "next": nxt}, indent=1))
+                      "options_drafted": opts, "stage": stage, "next": nxt}, indent=1))
     return 0
 
 
