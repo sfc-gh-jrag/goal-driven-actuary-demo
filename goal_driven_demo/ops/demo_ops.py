@@ -26,6 +26,9 @@
   demo_ops.py goal-ack <G> <approve|adjust|reject> <reply_ts> [goal_id] [who]   CoS: record + thread ack
   demo_ops.py goals                              list the CoS demo goals and proposal state
   demo_ops.py goal-check                         CoS on a heartbeat wake: start a check on each live demo goal
+  demo_ops.py claim <scope> [--key K] [--by who] first caller wins (JSON claimed true/false + stored result); scope 'wake'
+                                      keys on the live fingerprint, any other scope (brief-<bot>, handle) on the live breach
+  demo_ops.py claim-done <scope> [--key K] "<result>"   store the result a later claimer of the same key gets back
 
 Scope guards (hard-coded on purpose):
   Goals  only goals owned by gd-demo-chief-of-staff (Day 0 = none; they exist only after approval)
@@ -99,7 +102,8 @@ GOAL_PREFIX = "[GD demo] "  # machine prefix added by goal-spec; downstream (res
 # title carries the instruction. Reset restores it, keeps it enabled and runs it once so its baseline is Day 0.
 HEARTBEAT = "goal-driven-demo-heartbeat-watch-cdao-chief-actu"
 WATCH_SCHEDULE = "* * * * *"  # while a demo goal is live
-HEARTBEAT_TITLE = ("GD heartbeat. Scorecard changed (read it first: out of band is a breach, back in band a recovery): run the goal plan (gd-goal-steward) now for the live approved "
+HEARTBEAT_TITLE = ("GD heartbeat. FIRST `demo_ops.py claim wake`: claimed false = another turn has this change, end silently. "
+                   "Scorecard changed (read it first: out of band is a breach, back in band a recovery): run the goal plan (gd-goal-steward) now for the live approved "
                    "[GD demo] goals (demo_ops.py goals, then goal-check, then run-progress: trust ONLY run-progress about what this run already briefed, never earlier chat lines, which can be from a previous run; then plan + delegate). Recovered to on_track: "
                    "verify and close. No live goals: end silently")
 
@@ -2049,6 +2053,113 @@ def run_progress():
     return 0
 
 
+# ---------- one wake per change, one brief per breach (2026-12-24) ----------
+# Several paths wake the Chief of Staff for the same scorecard change (the heartbeat routine, the goal checks it starts,
+# the capped-mode task, console nets) and they run in parallel, so each briefed the specialists again (night_a2: Trend
+# twice 6 s apart, Reserving 3x, Fix-it two PRs). A claim is a file created with O_EXCL: the first caller for a
+# (run, scope, key) wins, every later one is told it is taken and gets the stored result. Keys are never typed by
+# hand: 'wake' defaults to the live fingerprint, every other scope to the live breach (story part of this run).
+CLAIMS = os.path.join(STATE, "claims")
+CLAIM_LEASE_S = int(os.environ.get("GD_CLAIM_LEASE_S", 15 * 60))  # a claim with no result frees up after this (crashed turn)
+
+
+def breach_key(sf=None):
+    """The breach a brief is about: the latest scorecard-moving event of this run (Part 1 resend, Part 2 close, epilogue)."""
+    sf = sf or _Sf()
+    ev = {r["EVENT_TYPE"]: r["ID"] for r in sf.q(f"SELECT event_type, MAX(event_id) id FROM {CORE}.GD_SIM_EVENTS "
+                                                 "WHERE event_type IN ('FEED_RESEND', 'FEB_CLOSE', 'FAST_FORWARD') GROUP BY 1")}
+    part = next((n for e, n in (("FAST_FORWARD", "epilogue"), ("FEB_CLOSE", "part2"), ("FEED_RESEND", "part1")) if e in ev), "none")
+    return f"{part}#{ev.get({'epilogue': 'FAST_FORWARD', 'part2': 'FEB_CLOSE', 'part1': 'FEED_RESEND'}.get(part), 0)}"
+
+
+def _claim_path(scope, key):
+    run = re.sub(r"\W", "", (load_state("last_reset.json") or {}).get("at", ""))[:20] or "norun"
+    return os.path.join(CLAIMS, run, re.sub(r"[^\w.#-]", "_", f"{scope}~{key}") + ".json")
+
+
+def _default_key(scope, sf=None):
+    sf = sf or _Sf()
+    return sf.q("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT")[0]["FINGERPRINT"] if scope == "wake" else breach_key(sf)
+
+
+def claim_peek(scope, key):
+    p = _claim_path(scope, key)
+    for _ in range(20):  # the winner writes right after O_EXCL creates the file: an empty read means 'just claimed'
+        if not os.path.exists(p):
+            return None
+        try:
+            return json.load(open(p))
+        except ValueError:
+            time.sleep(0.05)
+    return {"scope": scope, "key": key, "at": time.time(), "by": "", "result": None}
+
+
+def claim(scope, key=None, by=""):
+    """First caller wins: {claimed: true}; later callers get {claimed: false, at, by, result}. Atomic across processes.
+    Every attempt is logged (log.jsonl next to the claims): a refused one is a duplicate prevented (console/tests/dup_briefs.py)."""
+    key = key or _default_key(scope)
+    r = _claim(scope, key, by)
+    with open(os.path.join(os.path.dirname(_claim_path(scope, key)), "log.jsonl"), "a") as fh:
+        fh.write(json.dumps({"t": time.time(), "scope": scope, "key": key, "by": by, "claimed": r["claimed"]}) + "\n")
+    return r
+
+
+def _claim(scope, key, by):
+    p = _claim_path(scope, key)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    rec = {"scope": scope, "key": key, "at": time.time(), "by": by, "result": None}
+    for _ in range(2):
+        try:
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                json.dump(rec, fh)
+            return dict(rec, claimed=True)
+        except FileExistsError:
+            old = claim_peek(scope, key) or {}
+            if old.get("result") is None and time.time() - float(old.get("at") or 0) > CLAIM_LEASE_S:
+                try:
+                    os.remove(p)  # lease ran out with no result: the holder died, let this caller redo it
+                except FileNotFoundError:
+                    pass
+                continue
+            return dict(old, claimed=False)
+    return dict(claim_peek(scope, key) or rec, claimed=False)
+
+
+def claim_done(scope, key, result):
+    key = key or _default_key(scope)
+    p = _claim_path(scope, key)
+    rec = claim_peek(scope, key) or {"scope": scope, "key": key, "at": time.time(), "by": ""}
+    rec["result"], rec["done_at"] = result, time.time()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    json.dump(rec, open(tmp, "w")); os.replace(tmp, p)
+    return rec
+
+
+def claim_cmd(argv, done=False):
+    """claim <scope> [--key K] [--by who]  |  claim-done <scope> [--key K] "<result>" """
+    a, o = list(argv), {}
+    for n in ("--key", "--by"):
+        if n in a and a.index(n) + 1 < len(a):
+            i = a.index(n); o[n] = a[i + 1]; del a[i:i + 2]
+    key, by = o.get("--key"), o.get("--by", "")
+    if not a or not re.fullmatch(r"[a-z][\w-]{1,40}", a[0]):
+        print('usage: demo_ops.py claim <scope> [--key K] [--by who] | claim-done <scope> [--key K] "<result>"'); return 2
+    scope = a.pop(0)
+    r = claim_done(scope, key, " ".join(a)) if done else claim(scope, key, by)
+    print(json.dumps({k: v for k, v in r.items()}, default=str))
+    return 0
+
+
+def story_closed(sf):
+    """The story is over once the goal is met (policy active and monitored) and the simulated closes after it are in.
+    Nothing is left for the goal watch to do then (2026-12-24: it kept waking the CoS every ~2 min after the end)."""
+    ff = sf.q(f"SELECT 1 FROM {CORE}.GD_SIM_EVENTS WHERE event_type = 'FAST_FORWARD' LIMIT 1")
+    mon = sf.q(f"SELECT 1 FROM {CONSOLE_FACTS} WHERE key = 'monitoring' AND COALESCE(value, '') = 'on' LIMIT 1")
+    return bool(ff and mon)
+
+
 def cos_task(title, notes):
     notes += SLACK_STYLE_NOTE
     code, r = http("POST", SNOWBOTS + "/tasks", body={"title": "[GD run] " + title, "notes": notes, "personaId": GOAL_BOT,
@@ -2080,6 +2191,10 @@ def watch_sync(sf):
     if sf.q(f"SELECT 1 FROM {CORE}.GD_CONSOLE_COMMANDS WHERE cmd = 'reset' AND status IN ('PENDING', 'RUNNING') LIMIT 1"):
         return
     live = any(g["status"] == "active" for g in demo_goals())
+    # Goal met and the closes after it are in: the story is over, so the watch stays off (2026-12-24: it woke the CoS
+    # every ~2 min after the end). The epilogue post comes from console_wakes, not from the watch.
+    if live and story_closed(sf):
+        live = False
     # Hold the watch while the Chief of Staff Bot is mid-turn: a second wake-up during the first (run 10, 22:14:51)
     # only duplicates work. The change is still there when the watch resumes, so the next check wakes it once.
     busy = bot_last_active(GOAL_BOT)
@@ -2089,7 +2204,9 @@ def watch_sync(sf):
     if live and heartbeat_capped(hb):  # the routine can no longer wake anyone today: wake the Chief of Staff with a task
         fp = sf.q("SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT")[0]["FINGERPRINT"]
         wf = load_state("watch_fallback.json") or {}
-        if fp != wf.get("fp"):
+        if fp != wf.get("fp") and claim_peek("wake", fp):  # a CoS turn already took this change: nothing to wake
+            save_state("watch_fallback.json", {"fp": fp})
+        elif fp != wf.get("fp"):
             c, _ = http("POST", SNOWBOTS + "/tasks", body={"title": f"[GD run] Scorecard changed: {wf.get('fp')} -> {fp}",
                         "notes": HEARTBEAT_TITLE + f"\n\nBefore: {wf.get('fp')}\nNow: {fp}\n(Woken by the console agent: the heartbeat routine hit its 48 AI runs for today.)",
                         "personaId": GOAL_BOT, "project": "Goal-Driven Actuary Demo", "priority": "high", "start": True})
@@ -2190,7 +2307,7 @@ def console_wakes(sf, f):
                        f"(1) post the cleanup [Decision] to the Data Steward with `{OPS} decision cleanup \"<text>\"` per gd-goal-steward step 3a.2 "
                        f"(line count, paid $ and MLR before/after from Data Quality's report in run-findings or the Jira ticket; never run dq-incident again, it would open a second ticket); "
                        "posted:false means it is already up, which is fine. "
-                       f"(2) if run-findings has no 'Fix-it briefed {jkey}' line, send gd-fixit-engineer ONE message: {jkey}, root cause (the vendor resend "
+                       f"(2) run `{OPS} claim brief-gd-fixit-engineer --key {jkey}`; only if it prints claimed: true, send gd-fixit-engineer ONE message: {jkey}, root cause (the vendor resend "
                        f"of the Lakeside file got past intake: add a duplicate guard to intake), run `{OPS} fixit-pr {jkey}` to open the PR now; then append "
                        f"'Fix-it briefed {jkey}' to note run-findings. These need no approval: never end with 'say go' or a question. Then end the task.")})
         save_state("console_wakes.json", st)  # once per incident, even if a later trigger in this pass fails
@@ -2299,6 +2416,8 @@ HB_AFTER = ("feed_resend", "feb_close", "fast_forward")  # APP steps that move t
 def _kick_heartbeat(cmd, cid):
     """Run the CoS heartbeat now instead of waiting up to 5 min for its schedule (same call as heartbeat_day0)."""
     try:
+        if story_closed(_Sf()):  # (2026-12-24) the story is over: no wake for the last closes, the epilogue task reports them
+            return
         c, _ = http("POST", SNOWBOTS + f"/bots/{GOAL_BOT}/routines/{HEARTBEAT}/run", body={})
         print(time.strftime("%H:%M:%S"), f"heartbeat run after {cmd} #{cid}: HTTP {c}", flush=True)
     except Exception as e:  # noqa: BLE001 - the scheduled heartbeat still catches it
@@ -2571,6 +2690,8 @@ if __name__ == "__main__":
         sys.exit(goal_check())
     if cmd == "run-progress":
         sys.exit(run_progress())
+    if cmd in ("claim", "claim-done"):
+        sys.exit(claim_cmd(sys.argv[2:], done=cmd == "claim-done"))
     if cmd == "console-agent":
         sys.exit(console_agent())
     if cmd == "console-fact":

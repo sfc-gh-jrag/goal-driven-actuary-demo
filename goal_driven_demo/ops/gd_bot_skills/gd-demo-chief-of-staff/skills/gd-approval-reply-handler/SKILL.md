@@ -22,6 +22,7 @@ Create only this goal, post nothing else, don't start the scorecard plan from th
 3. From the repo root `~/Projects/goal-driven-actuary-demo` (not `goal_driven_demo/`, the script is not there):
    `bash ops_v11/tests/cos_ops.sh recommend <OPT-n> <decision_post_ts> 2>&1 | tee /tmp/cos_rec.out`
    Both args are required (without them: `$2: unbound variable`). Capture output once and grep `action_id` from the file; re-running to get the ID relies on the idempotency key and is noisy.
+   If the first run dies with `Terminated: 15` from `node ops_v11/tests/mcp_call.js` and prints no JSON, run the same command once more: the idempotency key means only one action is created. Call it via `bash` (the file is not executable).
 4. Acknowledge in the decision thread ONLY with `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py ack-option <decision_post_ts> OPT-n`. It writes the option name, MLR points, $ and landing MLR from GD_OPTIONS. Never type option figures and never use `say` for this.
    Effective date: the v1.1 script stamps every action 2027-02-01 regardless of what the [Decision] post said (e.g. 2027-01-01). Don't restate a start date in the ack; flag any mismatch to the user in your answer.
 5. Append to `approvals-watch`: reply ts handled, action ID, next step (awaiting UM Director sign-off).

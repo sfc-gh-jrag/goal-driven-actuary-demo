@@ -260,6 +260,14 @@ CALL GD_SIM_RESET();
 ```
 The scorecard matches (a) exactly. Clock 2027-01-05, 0 spike rows, 0 options, 0 quarantined. Fingerprint: `on_track|on_track|on_track|on_track|on_track#<id>`. The event id keeps increasing across resets, so every reset changes the fingerprint.
 
+### One wake per change, one brief per breach (2026-12-24)
+- `demo_ops.py claim <scope> [--key K]` is a first-caller-wins claim (O_EXCL file in `.demo_state/claims/<run>/`, logged to `log.jsonl`).
+  The CoS claims `wake` (key = live fingerprint) first on every scorecard wake, and `brief-<bot>` (key = live breach: part + event id;
+  Fix-it: the Jira key) before each breach brief; specialists claim `handle-<bot>` and store their result with `claim-done`.
+  A refused claim means another turn already has it: no post, no brief, no repeated work. A claim with no result frees up after 15 min.
+- The goal watch stays off once the story is closed (FAST_FORWARD done and monitoring on); the epilogue post is a console_wakes task.
+- `console/tests/dup_briefs.py` (also in each night_run report): duplicate briefs and CoS turns after the close, exit 1 if any.
+
 ## Goal precheck
 ```sql
 SELECT fingerprint FROM GOAL_DRIVEN_DEMO.CORE.GD_V_GOAL_FINGERPRINT;   -- changes whenever a status or a sim event changes

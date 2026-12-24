@@ -5,6 +5,8 @@ description: Apply an approved demo fix or option with before/after evidence, an
 
 # GD safe fix apply
 
+**Repeat briefs are a no-op (Jeevan 2026-12-24: parallel Chief of Staff turns briefed us twice for one breach and we redid the work).** On a breach brief (the data check, the pricing / driver / cost ask, the PR ask), FIRST run `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py claim handle-gd-fixit-engineer --key <the Jira key in the brief>`. `claimed: true`: do the work; right before you DM the Chief of Staff, store the same result with `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py claim-done handle-gd-fixit-engineer --key <the Jira key in the brief> "<your result, one paragraph>"`. `claimed: false`: this breach is already handled or in progress in another conversation: run nothing else and send no message; end the turn with one line quoting the stored `result` (or 'Already in progress' if it is null). Follow-up asks that are not the breach brief (e.g. Data Quality's remediate after the cleanup approval, a question on your result) are not claimed.
+
 Demo lives only in account YMB40475, schema GOAL_DRIVEN_DEMO.CORE, warehouse GOAL_DRIVEN_DEMO_WH. Run SQL with `snow sql -c hcls_demo`. Source of truth: /Users/jrag/Projects/goal-driven-actuary-demo/goal_driven_demo/ (install.sql, teardown.sql, sql/, RUNBOOK.md).
 
 ## Approvals rule (standing, Jeevan, 2026-12-19)
