@@ -294,6 +294,12 @@ if not stopped:
     import re as _re
     bot_uid = d.slack_cfg()["botUserId"]
     real = [float(r["M"]) for r in d.sq(f"SELECT ROUND(annual_savings_usd / 1e6, 1) m FROM {d.CORE}.GD_OPTIONS")]
+    # ack-option also prints the governed MLR line (incurred, IBNR, premium in $M): those are real figures too (perf_s55b)
+    try:
+        g = d.mlr_definition()
+        real += [g["incurred_m"], g["ibnr_m"], g["premium_m"]]
+    except Exception as e:  # noqa: BLE001
+        print("governed MLR figures unavailable:", e, flush=True)
     dones, bad = {}, []
     for ts in sum(kinds.values(), []):
         reps = [m for m in d.thread_replies(next((m["_ch"] for m in top if m["ts"] == ts), d.CA_CH), ts) if m["ts"] != ts and (m.get("user") == bot_uid or m.get("bot_id"))]
