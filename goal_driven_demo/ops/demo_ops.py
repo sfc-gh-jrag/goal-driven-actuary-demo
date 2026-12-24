@@ -1447,6 +1447,21 @@ DECISION_KINDS = {"cleanup": ("duplicate", "remediate", "double-counted"), "opti
 DECISION_CH = {"cleanup": DS_CH, "options": CA_CH}  # the Data Steward approves the cleanup, the Chief Actuary the options
 
 
+def decision_ask(kind, ch, text):
+    """The one ask every [Decision] ends with, like a [Goal proposal]: the approver from the persona directory (whoever owns this
+    channel), what 'approve' means, and the replies the approvals watcher understands (2026-12-24: the options post buried
+    'Reply approve or hold' mid-paragraph, with no mention and no way to pick an alternative)."""
+    p = next((x for x in personas() if x.get("slack_channel_id") == ch), {})
+    who = f"<@{p.get('slack_user_id') or 'U06SVUSNE72'}>"
+    if kind == "options":
+        rec = re.search(r"[Rr]ecommend(?:ed|s)?\s*:?\s*(OPT-\d+)", text) or re.search(r"\b(OPT-\d+)\b", text)
+        rec = rec.group(1) if rec else "the recommended option"
+        ask = f"*Reply in this thread: approve (goes with {rec}), adjust <another option or change>, or hold.*"
+    else:
+        ask = "*Reply in this thread: approve (runs the cleanup), adjust <change>, or hold.*"
+    return f"{who} {ask} \u2014 Chief of Staff"
+
+
 def decision(kind, text):
     """The ONLY way a [Decision] is posted (cleanup to #demo-gd-data-steward, options to #demo-gd-chief-actuary). One per kind per Day 0, under a file lock, so two
     Chief of Staff turns that start together cannot both post (Snowy 2026-12-19: two cleanup posts 30 s apart)."""
@@ -1476,6 +1491,10 @@ def decision(kind, text):
                 return 1
         if kind == "options" and "How MLR is measured" not in text:  # the Chief Actuary always sees the governed calculation
             text = text.rstrip() + "\n" + mlr_definition_slack(mlr_definition_logged("options decision"))
+        # one ask, at the end: drop the bot's own inline 'Reply approve or hold.' so the approver is asked once
+        text = re.sub(r"\s*Reply (?:in this thread:?\s*)?approve\b[^.\n]*\.", "", text)
+        text = re.sub(r"\s*[-\u2014]\s*Chief of Staff\s*(?=\n|$)", "", text)   # signed once, on the ask line
+        text = text.rstrip() + "\n" + decision_ask(kind, ch, text)
         r = slack("chat.postMessage", channel=ch, text=text)
         print(json.dumps({"ok": r.get("ok"), "posted": bool(r.get("ok")), "ts": r.get("ts"), "error": r.get("error")}))
         return 0 if r.get("ok") else 1
