@@ -60,7 +60,7 @@
 <!-- 3 · Anomaly 1 -->
 <section class="scr story" id="s-dup" data-title="Data problem">
   <div class="hd"><div class="kick">Step 3 · Surprise #1</div><h2>A vendor resends a claims file. MLR jumps overnight.</h2>
-    <p class="lede">Nothing about medical cost changed: 1,842 claims were counted twice. The Chief of Staff Bot tells a data problem from a cost problem, and fixes it with people in the loop.</p></div>
+    <p class="lede" id="lede-dup">MLR jumps overnight. The Chief of Staff Bot doesn't guess: it asks the Data Quality Bot whether this is a data problem or real cost, then fixes it with people in the loop.</p></div>
   <div class="card flow"><ol id="f-dup"></ol></div>
   <div class="side">
     <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-dup">86.8%</div>
@@ -80,8 +80,8 @@
 
 <!-- 4 · Anomaly 2 -->
 <section class="scr story" id="s-spike" data-title="Cost problem">
-  <div class="hd"><div class="kick">Step 4 · Surprise #2</div><h2>A real cost spike from one provider.</h2>
-    <p class="lede">This time the data is clean. Outpatient infusion claims at one hospital system are up 27%. The Specialist Bots price the options, and the fix happens upstream, with the UM team, where the work really lives.</p></div>
+  <div class="hd"><div class="kick">Step 4 · Surprise #2</div><h2 id="title-spike">A new month closes. MLR jumps again.</h2>
+    <p class="lede" id="lede-spike">Same question first: the Chief of Staff Bot asks the Data Quality Bot whether this is a data problem or real cost. Only then do the Specialist Bots price options, and the fix happens upstream, with the UM team, where the work really lives.</p></div>
   <div class="card flow"><ol id="f-spike"></ol></div>
   <div class="side">
     <div class="card kpi"><div class="lbl">MA medical loss ratio · rolling 3 months</div><div class="v ok" id="k-spike">86.8%</div>

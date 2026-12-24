@@ -1529,6 +1529,9 @@ OFFICE_CH = COS_CH  # the Chief of Staff's own channel: kickoff, plan, progress 
 CONSOLE_CMDS, CONSOLE_FACTS = f"{CORE}.GD_CONSOLE_COMMANDS", f"{CORE}.GD_CONSOLE_FACTS"
 
 
+SESSION_GONE_ERRNOS = {390110, 390111, 390112, 390113, 390114, 390115, 390116}   # connector's token/session expired or invalid codes
+
+
 class _Sf:
     """One persistent connector session for the agent loop (snow sql per call is too slow at a 3 s poll)."""
     def __init__(self):
@@ -1544,7 +1547,19 @@ class _Sf:
                 with self.c.cursor(snowflake.connector.DictCursor) as cur:
                     cur.execute(sql, params)
                     return cur.fetchall() if cur.description else []
-            except snowflake.connector.errors.ProgrammingError:
+            except snowflake.connector.errors.ProgrammingError as e:
+                # an expired or dropped session also arrives as a ProgrammingError (390114 'Authentication token has
+                # expired', 2026-12-24: the agent reused the dead session every 3 s for 5+ hours): reconnect and retry once
+                if attempt == 1 and (getattr(e, "errno", None) in SESSION_GONE_ERRNOS
+                                     or any(m in str(e) for m in ("token has expired", "session no longer exists",
+                                                                  "Session no longer exists", "must authenticate again"))):
+                    print(time.strftime("%H:%M:%S"), f"snowflake session gone ({getattr(e, 'errno', '')}): reconnecting", flush=True)
+                    try:
+                        self.c.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self.c = None
+                    continue
                 raise
             except Exception:
                 self.c = None
@@ -2189,6 +2204,17 @@ def console_wakes(sf, f):
         if (t.get("personaId") == GOAL_BOT and t.get("status") == "open" and not t.get("working")
                 and t["title"].startswith("[GD run]") and now_ms - (t.get("createdAt") or now_ms) > 120000
                 and kicks.get(t["id"], 0) < 3):
+            # never re-start work whose result is already recorded (2026-12-23/24: Scene 0 was re-started after its
+            # proposal was posted, and a goal approval after the goal went live: duplicate-post risk)
+            done_why = None
+            if "Scene 0" in t["title"] and load_state("goal_proposals.json", {"posts": {}})["posts"]:
+                done_why = "goal proposal already posted"
+            elif "Goal approval" in t["title"] and int((f.get("goals_live") or (None,))[0] or 0) >= 1:
+                done_why = "goal already live"
+            if done_why:
+                kicks[t["id"]] = 3   # never kick it again
+                print(time.strftime("%H:%M:%S"), f"not re-starting CoS task ({done_why}): {t['title'][:60]}", flush=True)
+                continue
             c, _ = http("POST", SNOWBOTS + f"/tasks/{t['id']}/start", body={})
             kicks[t["id"]] = kicks.get(t["id"], 0) + 1
             print(time.strftime("%H:%M:%S"), f"re-started queued CoS task ({kicks[t['id']]}/3): {t['title'][:60]} HTTP {c}", flush=True)
