@@ -486,3 +486,8 @@ The live watcher test posted the reply as the Slack app with `GD_APPROVER=U0CPNR
 | Reset after run | ALL PASS, goals deleted | ALL PASS | ALL PASS |
 
 Note, run 2: the test harness replied `approve` to a leftover pre-reset `[TEST] [Decision]` (COCD-10), and the watcher acted on it. Fix: the watcher now ignores replies to posts at or before the last reset, and a top-level reply maps only to posts made since then. Approvals in runs 1-3 were posted by the Slack app with `GD_APPROVER=U0CPNRN8NE7` + `GD_TEST_NOTE` (no Jeevan user token).
+
+## Bot models and recording (2026-12-23, exec fallback)
+- All six GD bots run on model `claude-sonnet-5-5` (set per bot in SnowBots: `curl -X PATCH localhost:8787/bots/<id> -d '{"model":"claude-sonnet-5-5"}'`). The model is not in git: check it before every exec run. Before 2026-12-23 they were `auto-intelligent` (CoS) / `auto`.
+- Never record video of the console during an E2E run: headless video plus the laptop's backup/indexing/security agents starve the local `cortex` process every bot runs through (Scene 0 went from ~1 min to 8-17 min). Capture walkthrough visuals with light periodic screenshots or after the run.
+- Fallback: tag `exec-fallback` (two clean runs: perf_s55 15:17, perf_s55c 17:28). Older: `exec-fallback-v1` (auto models; run8/run9).

@@ -1402,7 +1402,7 @@ def _approval_guard(channel, thread_ts, text):
         for m in thread_replies(channel, thread_ts):
             if m.get("ts") != thread_ts and (m.get("user") == bot_uid or m.get("bot_id")) and kind(m.get("text")) == head:
                 return f"skipped: this thread already has its '{head}' reply ({m['ts']}); one per approval"
-    amounts = [float(x) for x in re.findall(r"\$\s?(\d+(?:\.\d+)?)\s?M\b", text)]
+    amounts = [float(x) for x in re.findall(r"\$\s?(\d+(?:\.\d+)?)\s?M\b", text.split("_How MLR is measured:_")[0])]
     if amounts:
         real = [float(r["M"]) for r in sq(f"SELECT ROUND(annual_savings_usd / 1e6, 1) m FROM {CORE}.GD_OPTIONS")]
         if real:
