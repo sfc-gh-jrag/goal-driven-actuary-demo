@@ -2149,6 +2149,13 @@ def claim_cmd(argv, done=False):
         print('usage: demo_ops.py claim <scope> [--key K] [--by who] | claim-done <scope> [--key K] "<result>"'); return 2
     scope = a.pop(0)
     r = claim_done(scope, key, " ".join(a)) if done else claim(scope, key, by)
+    if not done and not r.get("claimed"):
+        # plain meaning for the bot, so it never reports a prevented duplicate as 'could not send' (2026-12-24, COCD-88)
+        at = time.strftime("%H:%M", time.localtime(float(r.get("at") or time.time())))
+        what = scope.replace("brief-gd-", "").replace("-", " ")
+        r["meaning"] = (f"Already done: {what} was handled at {at} in another conversation"
+                        + (f" ({r['result']})" if r.get("result") else "")
+                        + ". Do not repeat it. Report it as done in plain words; never say 'claimed' or 'another turn'.")
     print(json.dumps({k: v for k, v in r.items()}, default=str))
     return 0
 
