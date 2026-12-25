@@ -2060,11 +2060,12 @@ def run_progress():
     opts = sf.q(f"SELECT COUNT(*) n FROM {CORE}.GD_OPTIONS WHERE status IS NOT NULL")[0]["N"] if part == "part2" else 0
     if part == "none":
         nxt = "No breach yet in this run."
-    elif not conv["Data Quality"]:
-        nxt = (f"{part}: the Data Quality Bot has NOT been asked about this breach yet. Ask it FIRST (gd-goal-steward), as always; "
-               "Trend, Reserving and FinOps only after it answers clean. Ignore earlier chat lines about briefs sent: they can be from a previous run.")
+    elif not any(conv.values()):
+        nxt = (f"{part}: no specialist has been asked about this breach yet in this run. Read note capability-catalog, decide whom to "
+               "involve and in what order, post the Plan + Why lines and send those briefs now (gd-goal-steward). Ignore earlier chat lines about briefs sent: they can be from a previous run.")
     elif part == "part2" and not (conv["Trend"] and conv["Reserving"]):
-        nxt = "part2: Data Quality was asked. Once it answers clean, brief Trend, Reserving and FinOps (gd-goal-steward steps 2-5)."
+        nxt = ("part2: only Data Quality has been asked so far. Once the data is confirmed clean, brief the specialists the capability-catalog "
+               "says explain and price a real cost breach (gd-goal-steward 3b).")
     else:
         nxt = "Specialists are briefed for this breach: wait for their replies, then the options [Decision]." if part == "part2" else "Part 1 is in progress."
     # later stages, from the same recorded facts the console shows (2026-12-24: this stopped at 'briefed', so a finished
@@ -2310,8 +2311,8 @@ def console_wakes(sf, f):
                        and not get("ops_action_status")[0],
                        "Part 2 breach: run the goal plan now",
                        f"Presenter console safety net: MLR is out of band after the Feb close ({float(mlr['VALUE']):.2f}%) and no specialist "
-                       f"has been briefed in this run for 3+ minutes. Run `{OPS} run-progress` and do its `next` line now: ask the Data Quality Bot "
-                       "FIRST, then Trend, Reserving and FinOps once it answers clean (gd-goal-steward). Earlier chat lines about briefs already sent are from a previous run. Then complete this task."),
+                       f"has been briefed in this run for 3+ minutes. Run `{OPS} run-progress` and do its `next` line now: plan the team from note "
+                       "capability-catalog and send the briefs (gd-goal-steward). Earlier chat lines about briefs already sent are from a previous run. Then complete this task."),
         "part1_met": ("REMEDIATE_BATCH" in ev and mlr["STATUS"] == "on_track" and get("pr_merged")[0] == "true"
                       and get("guard_deployed")[0] == "true" and "FEB_CLOSE" not in ev,
                       "Part 1 goal met: post it",

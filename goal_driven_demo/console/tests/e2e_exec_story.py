@@ -328,6 +328,18 @@ if not stopped:
                     bad.append(f"${a}M in {m['ts']}")
     rec("Slack: at most one 'Done' per approval thread", all(v <= 1 for v in dones.values()), str(dones), final=True)
     rec("Slack: every $ figure in the approval threads is a real option's", not bad, ", ".join(bad) or "all match GD_OPTIONS", final=True)
+    # Round A (2026-12-25): the CoS picks the team from note capability-catalog, so assert outcomes, not an order:
+    # it explained its plan, and the specialists each part needs were really involved (briefed by the CoS this run).
+    import sqlite3
+    plans = [m.get("text") or "" for m in d.since_marker(d.COS_CH) if float(m["ts"]) >= T0 and "Plan" in (m.get("text") or "")]
+    why = [t for t in plans if "Why:" in t]
+    rec("CoS states its reasoning: a Plan post with a 'Why:' line for each breach", len(why) >= 2,
+        " || ".join(t.replace("\n", " ")[:220] for t in why[:3]) or str(plans[:2]), final=True)
+    def briefed(b):
+        db = sqlite3.connect(f"file:{os.path.expanduser(f'~/.snowflake/bots/bots/{b}/sessions.db')}?mode=ro", uri=True)
+        return db.execute("SELECT COUNT(*) FROM sessions WHERE created_at > ? AND peer_source_bot_id = ?", (int(T0 * 1000), d.GOAL_BOT)).fetchone()[0]
+    inv = {b: briefed(b) for b in ("gd-data-quality-lineage", "gd-fixit-engineer", "gd-reserving", "gd-trend-analyst", "gd-finops")}
+    rec("right specialists involved: data check, code fix and option pricing", all(inv[b] for b in ("gd-data-quality-lineage", "gd-fixit-engineer", "gd-reserving")), str(inv), final=True)
     runs = d.gh_json("run", "list", "-R", d.GH_REPO, "--workflow", "fixit_open_pr.yml", "-L", "5", "--json", "conclusion,createdAt")
     mine = [r for r in runs if r["createdAt"] >= datetime.fromtimestamp(T0, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")]
     rec("GitHub: one green Fix-it run, no red X", len(mine) >= 1 and all(r["conclusion"] == "success" for r in mine), str([r["conclusion"] for r in mine]), final=True)
