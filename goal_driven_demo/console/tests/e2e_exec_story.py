@@ -243,6 +243,7 @@ try:
         t = wait_ui(pg, "breach", "document.querySelector('#k-dup').className.includes('bad')", 300)
         m = breach_shown(pg) if t is not None else None
         rec("app shows MLR out of band", m is not None, m or mlr(st(pg)))
+        wait_ui(pg, "today", "([...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||'').includes('outside the band')", 10, 1)  # same 2 s refresh as the tile (soak2 read it mid-refresh)
         today = pg.evaluate("[...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||''")
         rec("'Today' says outside the band during the breach (Scenario 1)", "outside the band" in today, today[:120])  # (2026-12-24: was only eyeballed)
         t = wait_ui(pg, "dq ask", "document.querySelector('#f-dup li.wait')!==null", 1500)
@@ -271,6 +272,7 @@ try:
         t = wait_ui(pg, "spike", "document.querySelector('#k-spike').className.includes('bad')", 600)
         m = breach_shown(pg) if t is not None else None
         rec("app shows MLR out of band again (clean data)", m is not None, m or mlr(st(pg)))
+        wait_ui(pg, "today", "([...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||'').includes('outside the band')", 10, 1)  # same 2 s refresh as the tile (soak2 read it mid-refresh)
         today = pg.evaluate("[...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||''")
         rec("'Today' says outside the band during the breach (Scenario 2)", "outside the band" in today, today[:120])  # (2026-12-24: was only eyeballed)
         t = wait_ui(pg, "ca ask", "document.querySelector('#f-spike li.wait')!==null", 1800)
