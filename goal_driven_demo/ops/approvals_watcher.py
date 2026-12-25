@@ -103,6 +103,10 @@ def poll_one(state, CH):
             if not prior:
                 log("skip", m["ts"], "no [Decision] before it"); handled.add(m["ts"]); continue
             parent = prior[-1]
+        if VERB_ALIAS.get(VERB.match(t).group(1).lower(), VERB.match(t).group(1).lower()) == "approve":
+            # the app shows the person's approval now, before the bots act (slack_links can lag 10-40 s, 2026-12-25)
+            d.push_slack_fact("approved_goal" if parent.get("text", "").startswith(d.PROPOSAL_TAG)
+                              else "approved_cleanup" if CH == d.DS_CH else "approved_options", CH, m["ts"], m["ts"])
         ok, r = wake(parent, m, CH)
         log("wake" if ok else "WAKE FAILED", m["ts"], "->", parent["ts"], t[:60], "" if ok else r)
         if ok:

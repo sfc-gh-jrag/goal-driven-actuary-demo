@@ -1513,6 +1513,8 @@ def decision(kind, text):
         text = re.sub(r"\s*[-\u2014]\s*Chief of Staff\s*(?=\n|$)", "", text)   # signed once, on the ask line
         text = text.rstrip() + "\n" + decision_ask(kind, ch, text)
         r = slack("chat.postMessage", channel=ch, text=text)
+        if r.get("ok"):  # the app shows 'Waiting on the <approver>' now, not after the next Slack read
+            push_slack_fact("slack_dq_decision" if ch == DS_CH else "slack_options_decision", ch, r["ts"])
         print(json.dumps({"ok": r.get("ok"), "posted": bool(r.get("ok")), "ts": r.get("ts"), "error": r.get("error")}))
         return 0 if r.get("ok") else 1
 
@@ -1613,6 +1615,15 @@ def permalink(ch, ts):
         r = slack("chat.getPermalink", channel=ch, message_ts=ts)
         _permalinks[(ch, ts)] = r.get("permalink")
     return _permalinks[(ch, ts)]
+
+
+def push_slack_fact(key, ch, ts, value=None):
+    """Write one Slack-backed console fact the moment we know it (our own post, or the watcher seeing an approval), so the app
+    does not wait for slack_links' next pass, which stalls 10-40 s when Slack throttles the shared token (2026-12-25 xmas1-4)."""
+    try:
+        set_facts(_Sf(), {key: (value, permalink(ch, ts))})
+    except Exception as e:  # noqa: BLE001 - slack_links still writes it on its next pass
+        print(time.strftime("%H:%M:%S"), f"push fact {key}:", str(e)[:200], flush=True)
 
 
 def since_marker(ch):
@@ -2261,8 +2272,10 @@ def console_wakes(sf, f):
     # Part 2 starts with the Data Quality Bot (the app's step order): count only its work after the Feb close. The Feb close
     # must also be newer than the last reset, or a restarted agent wakes the CoS on the previous run's state (run7, 18:19).
     since_reset = time.time() - datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else 0
-    dq_age = bot_last_active("gd-data-quality-lineage")
-    p2_briefed = p2_age is not None and dq_age is not None and dq_age < p2_age
+    # Briefed = Trend or Reserving has worked since the Feb close. Counting the Data Quality Bot was wrong: its clean answer
+    # lands in a peer chat that wakes no one, so the net never fired and Part 2 stalled (xr1 2026-12-25, 20 min idle).
+    sp_age = [a for a in (bot_last_active("gd-trend-analyst"), bot_last_active("gd-reserving")) if a is not None]
+    p2_briefed = p2_age is not None and bool(sp_age) and min(sp_age) < p2_age
     if p2_age is not None and p2_age > since_reset:
         p2_age = None
     wakes = {
