@@ -294,12 +294,14 @@ def state(request: Request, fresh: bool = False):
     seen = [src[k] for k in LIVE_SOURCES if src.get(k)]
     # the oldest live source (now, not when the cached read was taken): what the presenter sees is at most this old
     facts_age = max(0, int(time.time() - min(seen))) if seen else None
+    stale_src = min((k for k in LIVE_SOURCES if src.get(k)), key=lambda k: src[k]) if seen else None   # the oldest live source
     return JSONResponse(json.loads(json.dumps({
         "scorecard": sc, "sim": ctx[0] if ctx else {}, "events": ev, "facts": f, "commands": cmds,
         "pipeline": pipe, "monitor": mon, "options": opts, "mlr_history": mlr_hist,
         "agent": {"alive": age is not None and age < (STALE_IDLE_AGENT_S if idle else STALE_AGENT_S),
                   "idle": idle, "age_s": None if age is None else int(age),
-                  "facts_age_s": facts_age, "facts_stale": facts_age is not None and not idle and facts_age > FACTS_STALE_S},
+                  "facts_age_s": facts_age, "facts_stale": facts_age is not None and not idle and facts_age > FACTS_STALE_S,
+                  "stale_src": stale_src},
         "viewer": "signed-in" if request.headers.get(CALLER_TOKEN_HEADER) else "local", "build": BUILD,
         **compute(sc, ev, f, pipe, cmds),
     }, default=str)))

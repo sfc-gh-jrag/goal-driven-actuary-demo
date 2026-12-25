@@ -459,7 +459,13 @@
     const fa = S.agent.facts_age_s;
     nf.hidden = fa == null || !S.agent.alive || resetting();
     nf.className = "now-fresh" + (S.agent.facts_stale ? " stale" : "");
-    nf.textContent = (S.agent.facts_stale ? "Stale · " : "") + "updated " + tmFmt(fa * 1000) + " ago";
+    // say WHAT is behind and why it matters, not just "Stale" (2026-12-24: confusing right after a reset)
+    const SRC = {slack_links: "Slack", bots_now: "bot activity", bots_busy: "bot activity", handoffs: "bot hand-offs"};
+    const what = SRC[S.agent.stale_src] || "live data";
+    nf.textContent = S.agent.facts_stale ? `${what} last checked ${tmFmt(fa * 1000)} ago` : "live · updated " + tmFmt(fa * 1000) + " ago";
+    nf.title = S.agent.facts_stale
+      ? `The laptop helper hasn't refreshed ${what} for ${tmFmt(fa * 1000)}. Usually it is restarting or the network dropped; it catches up by itself. If it stays like this for minutes, restart the console agent.`
+      : "Every live source (Slack, bot activity, hand-offs) refreshed in the last 20 seconds.";
     const netDown = +F("net_down").value || 0;
     if (netDown && !resetting()) nowSet("off", "Connection lost", `The laptop can't reach Slack, Jira or GitHub (since ${new Date(netDown * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}). The bots pick up where they left off when it's back.`);
     else if (!S.agent.alive) nowSet("off", "Demo offline", "The laptop helper isn't running, so nothing will move. Start it before presenting.");
