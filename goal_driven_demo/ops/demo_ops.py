@@ -2295,7 +2295,17 @@ def console_wakes(sf, f):
     p2_briefed = p2_age is not None and bool(sp_age) and min(sp_age) < p2_age
     if p2_age is not None and p2_age > since_reset:
         p2_age = None
+    # Part 1: Data Quality reported 'not clean' 3+ min ago and no cleanup [Decision] is posted (soak1 2026-12-25: the CoS briefed
+    # Fix-it, then its turn hung before the post and nothing woke it for 25 min)
+    dqh = claim_peek("handle-gd-data-quality-lineage", breach_key(sf)) if "FEED_RESEND" in ev and "FEB_CLOSE" not in ev else None
+    p1_stuck = bool(dqh and str(dqh.get("result") or "").lower().startswith("not clean") and dqh.get("done_at")
+                    and time.time() - dqh["done_at"] > 180 and not get("slack_dq_decision")[1] and "REMEDIATE_BATCH" not in ev)
     wakes = {
+        "part1_decision": (p1_stuck,
+                           "Part 1: post the cleanup [Decision] now",
+                           f"Presenter console safety net: the Data Quality Bot reported '{str((dqh or {}).get('result') or '')[:200]}' 3+ minutes ago "
+                           f"and no cleanup [Decision] is in #demo-gd-data-steward yet. Brief Fix-it first if `{OPS} claim brief-gd-fixit-engineer` "
+                           f"says it is not done, then post the cleanup [Decision] with `{OPS} decision cleanup \"...\"` (name the Jira key). Then complete this task."),
         "part2_plan": (p2_age is not None and p2_age > 180 and mlr["STATUS"] != "on_track" and not p2_briefed
                        and not get("ops_action_status")[0],
                        "Part 2 breach: run the goal plan now",
