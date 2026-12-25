@@ -12,14 +12,14 @@
   // ---------- full screen (button or F) ----------
   const wide = () => innerWidth > 1440;   // icon-only header controls on laptop screens (tooltips keep the words)
   const fsLabel = () => { const on = !!document.fullscreenElement; $("#fs").textContent = on ? (wide() ? "⤡ Exit full screen" : "⤡") : (wide() ? "⤢ Full screen" : "⤢"); };
-  addEventListener("resize", () => { fsLabel(); setTheme(document.documentElement.dataset.theme || "light"); });
+  addEventListener("resize", () => { fsLabel(); setTheme(document.documentElement.dataset.theme || "dark"); });
   const fsToggle = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
   $("#fs").addEventListener("click", fsToggle);
   document.addEventListener("fullscreenchange", fsLabel);
   document.addEventListener("keydown", e => { if (e.key === "f" && !["VIDEO", "INPUT", "TEXTAREA"].includes(e.target.tagName)) fsToggle(); });
 
   // ---------- theme: light by default ----------
-  const setTheme = t => { document.documentElement.dataset.theme = t; localStorage.setItem("gdx.theme", t); $("#theme").textContent = t === "dark" ? (wide() ? "☀ Light" : "☀") : (wide() ? "☾ Dark" : "☾"); $("#theme").title = t === "dark" ? "Light mode" : "Dark mode"; };
+  const setTheme = t => { document.documentElement.dataset.theme = t; localStorage.setItem("gdx.theme.v2", t); $("#theme").textContent = t === "dark" ? (wide() ? "☀ Light" : "☀") : (wide() ? "☾ Dark" : "☾"); $("#theme").title = t === "dark" ? "Light mode" : "Dark mode"; };
   $("#theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
 
   // ---------- screens: kept mounted, only hidden ----------
@@ -457,7 +457,8 @@
     nb.hidden = !botsNow.length || resetting();
     nb.innerHTML = botsNow.sort((a, b) => a.since - b.since).slice(0, 3).map(x => `<span><b>${esc(x.name.replace(/ Bot$/, ""))}</b> ${esc(x.topic)} · ${tmFmt(Date.now() - x.since * 1000)}</span>`).join("");
     const fa = S.agent.facts_age_s;
-    nf.hidden = fa == null || !S.agent.alive || resetting();
+    // only speak up when something is really behind (Jeevan 2026-12-24: no routine "live · updated 19s ago" on screen)
+    nf.hidden = fa == null || !S.agent.alive || resetting() || !S.agent.facts_stale || fa < 60;
     nf.className = "now-fresh" + (S.agent.facts_stale ? " stale" : "");
     // say WHAT is behind and why it matters, not just "Stale" (2026-12-24: confusing right after a reset)
     const SRC = {slack_links: "Slack", bots_now: "bot activity", bots_busy: "bot activity", handoffs: "bot hand-offs"};
@@ -574,7 +575,7 @@
     } catch (e) { const l = $("#live"); l.classList.add("off"); l.querySelector("span").textContent = "Offline"; }
   }
 
-  setTheme(localStorage.getItem("gdx.theme") || "light"); fsLabel();
+  setTheme(localStorage.getItem("gdx.theme.v2") || "dark"); fsLabel();   // dark by default (Jeevan 2026-12-24); new key so an old "light" choice does not stick
   show(cur);
   refresh(); setInterval(refresh, 2000);
   window.gdx = {state: () => S, show};

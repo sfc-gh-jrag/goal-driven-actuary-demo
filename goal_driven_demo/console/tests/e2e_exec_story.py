@@ -183,7 +183,7 @@ try:
         vp = {"width": 1920, "height": 1080} if rd else {"width": 1440, "height": 900}
         ctx = br.new_context(viewport=vp, extra_http_headers={"Authorization": f'Snowflake Token="{T}"'}, **({"record_video_dir": rd, "record_video_size": vp} if rd else {}))
         if os.environ.get("GD_RECORD_THEME"):  # e.g. dark, for the walkthrough recording
-            ctx.add_init_script(f"localStorage.setItem('gdx.theme', '{os.environ['GD_RECORD_THEME']}')")
+            ctx.add_init_script(f"localStorage.setItem('gdx.theme.v2', '{os.environ['GD_RECORD_THEME']}')")
         pg = ctx.new_page()
         pg.on("dialog", lambda dlg: dlg.accept())
         sc_dir = os.environ.get("GD_SCREENCAST_DIR")  # optional: real video of the console via CDP screencast (light; no software video encoder)

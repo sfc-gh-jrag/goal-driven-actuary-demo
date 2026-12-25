@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8"><title>GD talk track</title>
 <style>
@@ -41,7 +41,7 @@ footer button{flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);
   setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("#timer").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }, 1000);
   function render(m) {
     idx = m.idx; const s = STORY[idx], n = STORY[idx + 1];
-    document.documentElement.dataset.theme = m.theme || "light";
+    document.documentElement.dataset.theme = m.theme || "dark";
     $("#pos").textContent = `${idx + 1}/${STORY.length}`; $("#part").textContent = PARTS[s.part];
     $("#title").textContent = s.title; $("#time").textContent = "about " + s.time;
     $("#live").className = "live" + (m.live === idx ? " on" : ""); $("#live").textContent = m.live === idx ? "live step" : "browsing";
