@@ -455,7 +455,7 @@
     let botsNow = []; try { botsNow = JSON.parse(F("bots_now").value || "[]"); } catch (e) {}
     const nb = $("#nowbot"), nf = $("#nowfresh");
     nb.hidden = true;   // no per-bot task chips on screen (Jeevan 2026-12-24); bots_now is still collected for debugging and timings
-    nb.innerHTML = botsNow.sort((a, b) => a.since - b.since).slice(0, 3).map(x => `<span><b>${esc(x.name.replace(/ Bot$/, ""))}</b> ${esc(x.topic)} · ${tmFmt(Date.now() - x.since * 1000)}</span>`).join("");
+    if (!nb.hidden) nb.innerHTML = botsNow.sort((a, b) => a.since - b.since).slice(0, 3).map(x => `<span><b>${esc(x.name.replace(/ Bot$/, ""))}</b> ${esc(x.topic)} · ${tmFmt(Date.now() - x.since * 1000)}</span>`).join("");
     const fa = S.agent.facts_age_s;
     // only speak up when something is really behind (Jeevan 2026-12-24: no routine "live · updated 19s ago" on screen)
     nf.hidden = fa == null || !S.agent.alive || resetting() || !S.agent.facts_stale || fa < 60;
