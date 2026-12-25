@@ -1733,12 +1733,12 @@ def _src_writer():
                 batch.append(_SRC_Q.get_nowait())
         except queue.Empty:
             pass
-        out, now = {}, _src_epoch()
+        out, now, fresh = {}, _src_epoch(), False
         for n, ep, fs in batch:
             if ep != now:
                 continue  # read for another reset, or a reset is running
-            out.update(fs); _SRC_AT[n] = int(time.time())
-        if not out:
+            out.update(fs); _SRC_AT[n] = int(time.time()); fresh = True
+        if not fresh:
             continue
         out["src_at"] = (json.dumps(_SRC_AT), None)
         try:
@@ -1753,9 +1753,10 @@ def _src_worker(name, every, fn):
         t0 = time.time()
         epoch = _src_epoch()
         if epoch is not None and time.time() < _SRC_ACTIVE_UNTIL:
-            f = {}
+            f, ok = {}, False
             try:
                 fn(f, sf, epoch)
+                ok = True
             except BaseException as e:  # noqa: BLE001 - gd_mcp raises SystemExit on MCP errors; one source failing never stops the others
                 if isinstance(e, KeyboardInterrupt):
                     raise
@@ -1763,8 +1764,8 @@ def _src_worker(name, every, fn):
                 if any(k in str(e) for k in ("nodename nor servname", "Name or service not known", "i/o timeout", "error connecting",
                                              "Network is unreachable", "timed out")):
                     _NET_ERRS.append((time.time(), name))
-            if f:
-                _SRC_Q.put((name, epoch, f))
+            if f or ok:  # a clean read that found nothing new is still fresh (2026-12-24: at Day 0 Slack had no demo posts, so
+                _SRC_Q.put((name, epoch, f))   # slack_links never reported and the console said 'Stale' while it was checking)
         time.sleep(max(0.5, every - (time.time() - t0)))
 
 
