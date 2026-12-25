@@ -1852,10 +1852,27 @@ def handoffs(f, sf, after):
 
 def part1_wrap(f, sf, after):
     """Part 1 is over once the Chief of Staff Bot has posted its Part 1 wrap-up (Scenario 2 waits for it)."""
-    msgs = [m for m in channel_messages(OFFICE_CH) if float(m["ts"]) > datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp()]
+    # only this run's posts: reading the whole channel every 5 s (all pages) was most of our Slack calls and got the
+    # shared token throttled, which delayed the approvals watcher (2026-12-25)
+    msgs = channel_messages(OFFICE_CH, oldest=str(datetime.fromisoformat(after.replace("Z", "+00:00")).timestamp()))
     f["p1_wrap"] = ("true" if any("part 1 done" in (m.get("text") or "").lower() for m in msgs) else "false", None)
 
+_JIRA_OFF_UNTIL = 0.0
+
+
 def jira_link(f, sf, after):
+    global _JIRA_OFF_UNTIL
+    if time.time() < _JIRA_OFF_UNTIL:
+        return
+    try:
+        _jira_link(f)
+    except BaseException as e:  # noqa: BLE001 - access errors repeat every 5 s (113 a night): back off 5 min, keep the last link
+        if any(k in str(e) for k in ("not permitted", "Could not verify access")):
+            _JIRA_OFF_UNTIL = time.time() + 300
+        raise
+
+
+def _jira_link(f):
     inc = jira_issues(JIRA_RUN_JQL + ' AND labels = "gd-data-incident" ORDER BY created DESC')
     if inc:
         i = inc[0]
@@ -1921,7 +1938,7 @@ def _sf_queries(f, sf, after):
 
 
 # (name, seconds between reads, fn). The Slack readers keep the old 5-6 s pace (Slack rate limits, 2026-12-23).
-FACT_SOURCES = (("slack_links", 5, slack_links), ("part1_wrap", 5, part1_wrap), ("feed", 6, _feed), ("jira_link", 5, jira_link),
+FACT_SOURCES = (("slack_links", 8, slack_links), ("part1_wrap", 10, part1_wrap),  # Slack: approvals/decisions are pushed directly now ("feed", 6, _feed), ("jira_link", 5, jira_link),
                 ("github", 5, github), ("plan_ops", 4, plan_ops), ("bots_busy", 3, bots_busy), ("bots_now", 2, bots_now),
                 ("handoffs", 3, handoffs), ("guard", 5, guard), ("sf_queries", 5, _sf_queries))
 
