@@ -1493,6 +1493,19 @@ def decision(kind, text):
             if not any(re.search(rf"\b{i}\b", text) for i in ids):
                 print(json.dumps({"ok": False, "posted": False, "error": f"the options [Decision] must recommend one of the drafted options {sorted(ids)} by id (e.g. 'Recommend OPT-1')"}))
                 return 1
+        if kind == "cleanup":  # the code fix runs in parallel with the data fix: no cleanup [Decision] until Fix-it has its brief
+            m = re.search(r"\b(COCD-\d+)\b", text)   # (Jeevan 2026-12-24: make sure Fix-it is reached in parallel, every run)
+            jk = m.group(1) if m else ((sq(f"SELECT value FROM {CONSOLE_FACTS} WHERE key = 'jira'") or [{}])[0].get("VALUE") or "").split(" ")[0]
+            m = re.match(r"COCD-\d+$", jk or "")
+            if not m:
+                print(json.dumps({"ok": False, "posted": False, "error": "name this run's Jira key (COCD-n) in the cleanup [Decision]"}))
+                return 1
+            if not claim_peek("brief-gd-fixit-engineer", m.group(0)):
+                print(json.dumps({"ok": False, "posted": False, "error": (
+                    f"brief Fix-it first, in this same turn: run `demo_ops.py claim brief-gd-fixit-engineer --key {m.group(0)}`, "
+                    "message gd-fixit-engineer the incident and root cause, `claim-done` it, then post this [Decision] again. "
+                    "The data fix and the code fix start together.")}))
+                return 1
         if kind == "options" and "How MLR is measured" not in text:  # the Chief Actuary always sees the governed calculation
             text = text.rstrip() + "\n" + mlr_definition_slack(mlr_definition_logged("options decision"))
         # one ask, at the end: drop the bot's own inline 'Reply approve or hold.' so the approver is asked once
