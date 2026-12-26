@@ -1241,10 +1241,15 @@ def dq_incident():
         raise SystemExit(f"no duplicate lines of {DUP_BATCH} are loaded (inject dup_batch first, or it is already remediated)")
     e = ev[0]
     sc = scorecard()
+    # Round B (2026-12-25): print the governed after-removal MLR (the remediation reruns the close, so it is the Day-0 level),
+    # so no bot hand-estimates it (rb1: Data Quality estimated 87.47% 'on paid alone' and the plan read 'still above band').
+    after = {"mlr_now": sc[1][0], "dup_paid_usd": int(e["DUP_PAID"]), "mlr_after_removal": DAY0["mlr"],
+             "in_band_after_removal": 86 <= DAY0["mlr"] <= 87,
+             "note": "mlr_after_removal is the MLR once the cleanup reruns the close (IBNR included); quote it, never a paid-only estimate"}
     found = jira_issues(f'project = COCD AND labels = "gd-demo" AND summary ~ "{DUP_BATCH}" AND statusCategory != Done')
     if found:
         k = found[0]["key"]
-        print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": True, "dup_lines": int(e["DUP_LINES"])}))
+        print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": True, "dup_lines": int(e["DUP_LINES"]), **after}))
         return 0
     desc = (f"**Synthetic demo data.** Opened by GD_Data_Quality_Lineage.\n\n"
             f"Batch **{DUP_BATCH}** ({e['FEED']}, {e['SUB']}) loaded **{int(e['DUP_LINES']):,}** claim lines whose "
@@ -1263,7 +1268,7 @@ def dq_incident():
                                  "additional_fields": {"parent": {"key": "COCD-8"}, "labels": ["gd-demo", "gd-data-incident"]}})
     k = r["key"]
     print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": False, "dup_lines": int(e["DUP_LINES"]),
-                      "original_batch": e["ORIGINAL_BATCH"], "mlr_now": sc[1][0], "op_pmpm_now": sc[2][0]}))
+                      "original_batch": e["ORIGINAL_BATCH"], "op_pmpm_now": sc[2][0], **after}))
     return 0
 
 
@@ -2100,6 +2105,8 @@ def run_progress():
                f"{CORE}.GD_SIM_EVENTS WHERE event_type = 'FEED_RESEND') ORDER BY ts DESC LIMIT 1") if part == "part1" else []
     m = re.search(r"MLR ([\d.]+) -> ([\d.]+)", rem[0]["DETAIL"]) if rem else None
     cleanup = {"mlr_before": float(m.group(1)), "mlr_after": float(m.group(2))} if m else None
+    if part == "part1" and not cleanup and fx.get("jira"):  # incident open, cleanup not run yet: the governed after-figure
+        cleanup = {"pending": True, "mlr_after_removal": DAY0["mlr"], "in_band_after_removal": 86 <= DAY0["mlr"] <= 87}
     sent = {}
     import sqlite3
     for b, label in list(names.items()) + [("gd-fixit-engineer", "Fix-it")]:

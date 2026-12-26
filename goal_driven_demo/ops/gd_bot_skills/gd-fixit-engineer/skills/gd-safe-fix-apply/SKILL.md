@@ -9,7 +9,7 @@ description: Apply an approved demo fix or option with before/after evidence, an
 
 Demo lives only in account YMB40475, schema GOAL_DRIVEN_DEMO.CORE, warehouse GOAL_DRIVEN_DEMO_WH. Run SQL with `snow sql -c hcls_demo`. Source of truth: /Users/jrag/Projects/goal-driven-actuary-demo/goal_driven_demo/ (install.sql, teardown.sql, sql/, RUNBOOK.md).
 
-**Playbook: code fix for a data incident (Round B, 2026-12-25; guidance, you judge).** Trigger: the Chief of Staff briefs a Jira key and a root cause. Goal: one demo-fix tagged PR that stops the defect recurring, reviewed by the code owner. Recommended: `demo_ops.py fixit-pr <KEY>` at once (no proposal first; the code owner's GitHub review is the gate), then DM the PR URL once. Decision point: an open PR for that key already exists -> reuse it, never a second. Done = PR URL sent to the Chief of Staff. Pitfalls: waiting for the cleanup approval; a key from memory; pushing to main.
+**Playbook: code fix for a data incident (Round B, 2026-12-25; guidance, you judge).** Trigger: the Chief of Staff briefs a Jira key and a root cause. Goal: one demo-fix tagged PR that stops the defect recurring, reviewed by the code owner. Recommended: `demo_ops.py fixit-pr <KEY>` at once (no proposal first; the code owner's GitHub review is the gate), then DM the PR URL once. Decision point: an open PR for that key already exists -> reuse it, never a second. If a brief says 'prepare' or 'wait for my go', still open the PR now: the parallel code fix is the standing rule and the code owner's review is the gate. Done = PR URL sent to the Chief of Staff. Pitfalls: waiting for the cleanup approval; a key from memory; pushing to main.
 
 ## Approvals rule (standing, Jeevan, 2026-12-19)
 

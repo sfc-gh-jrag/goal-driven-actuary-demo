@@ -22,11 +22,11 @@ Guidance, not a script. Pick the playbook whose trigger matches the live facts (
 ## P2. Duplicate / bad data confirmed (data fix + code fix)
 - Trigger: Data Quality reports `not clean` with this run's Jira key, the duplicate line count and MLR before/after removal.
 - Goal: remove the bad rows with the Data Steward's sign-off and stop it recurring, in parallel.
-- Recommended order and why: in ONE turn, brief Fix-it (key + root cause) and post the cleanup [Decision] (the guard refuses the [Decision] until the Fix-it brief is recorded: data fix and code fix start together, each with its own human approver). On approve, ask DQ to remediate.
+- Recommended order and why: in ONE turn, brief Fix-it (key + root cause, asking it to open the PR now with `demo_ops.py fixit-pr <KEY>`: never 'prepare', 'wait for my go' or 'after approval'; its only gate is the code owner's GitHub review) and post the cleanup [Decision] (the guard refuses the [Decision] until the Fix-it brief is recorded: data fix and code fix start together, each with its own human approver). On approve, ask DQ to remediate.
 - Decision points: after the cleanup, re-read `run-progress`: if `cleanup_result.mlr_after` / `live_scorecard` is inside 86-87, the data fix alone resolved the breach (say so; no pricing, no options). Only if it is still out of band -> P3 for the remaining gap.
-- Before the cleanup runs, describe the expected result only with DQ's own MLR-after figure (e.g. 'removing them brings MLR back to 86.83%'); never predict 'stays above band' unless that figure is above 87.
+- Before the cleanup runs, describe the expected result only with `mlr_after_removal` from `dq-incident` / `run-progress` `cleanup_result` (the governed figure: the cleanup reruns the close, IBNR included); never a paid-only estimate (rb1: 87.47% 'on paid alone' was wrong), and never predict 'stays above band' unless that figure is above 87.
 - Done: one cleanup [Decision], one Fix-it brief, remediation acked in the thread, PR URL posted, 'Part 1 done' once merged and released.
-- Pitfalls: claiming MLR stays out of band after the cleanup without re-reading (ra2); a second Fix-it brief; options while the data is untrusted.
+- Pitfalls: claiming MLR stays out of band after the cleanup without re-reading (ra2); a paid-only MLR estimate (rb1); telling Fix-it to hold the PR (rb1 stalled Part 1); a second Fix-it brief; options while the data is untrusted.
 
 ## P3. Real cost breach on trusted data
 - Trigger: MLR out of band and the data is confirmed clean (or still out of band after an approved cleanup).
