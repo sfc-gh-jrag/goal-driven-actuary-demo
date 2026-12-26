@@ -1,0 +1,9 @@
+('00:02', 'exec story loads (deployed SAR, /)', 'PASS', 'https://pwkzb2fz6qsoe-apps.sfsenorthamerica-hcls-demo.us-west-2.aws.snowflake.app')
+('00:03', 'laptop agent live', 'PASS', 'heartbeat 8s')
+   reset dialog: Reset the whole demo?
+('00:04', 'press Reset', 'PASS', '')
+('00:05', 'reset progress panel shows at once', 'PASS', "What's happeningResettingPutting the whole demo back to the start…Open ↗Go to The goal →")
+('01:28', 'reset done, Day 0', 'PASS', '83s; MLR 86.83% on_track')
+('01:30', 'reset panel clears when the reset really finishes', 'PASS', '2s after')
+('01:31', "press 'become a goal-driven enterprise'", 'PASS', '')
+('01:32', 'screen moves to the goal at once', 'PASS', '425 ms')

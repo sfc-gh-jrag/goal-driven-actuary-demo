@@ -2147,7 +2147,25 @@ def breach_key(sf=None):
     return f"{part}#{ev.get({'epilogue': 'FAST_FORWARD', 'part2': 'FEB_CLOSE', 'part1': 'FEED_RESEND'}.get(part), 0)}"
 
 
+_SPEC_IDS = ("gd-data-quality-lineage", "gd-trend-analyst", "gd-reserving", "gd-finops", "gd-fixit-engineer")
+_SPEC_ALIAS = {"dq": "gd-data-quality-lineage", "data-quality": "gd-data-quality-lineage", "trend": "gd-trend-analyst",
+               "fixit": "gd-fixit-engineer", "fix-it": "gd-fixit-engineer"}
+
+
+def canon_scope(scope):
+    """brief-/handle- scopes name one specialist however the bot spelled it (rb2 2026-12-25: 'brief-gd-trend' and
+    'brief-gd-trend-analyst' both won, so Trend got two briefs 2 s apart)."""
+    m = re.fullmatch(r"(brief|handle)-(.+)", scope or "")
+    if not m:
+        return scope
+    who = m.group(2).lower()
+    who = _SPEC_ALIAS.get(who.removeprefix("gd-"), who)
+    hit = [b for b in _SPEC_IDS if b == who or b.startswith(who) or b == "gd-" + who or b.startswith("gd-" + who)]
+    return f"{m.group(1)}-{hit[0]}" if len(hit) == 1 else scope
+
+
 def _claim_path(scope, key):
+    scope = canon_scope(scope)
     run = re.sub(r"\W", "", (load_state("last_reset.json") or {}).get("at", ""))[:20] or "norun"
     return os.path.join(CLAIMS, run, re.sub(r"[^\w.#-]", "_", f"{scope}~{key}") + ".json")
 
