@@ -2091,7 +2091,32 @@ def run_progress():
             stage = "cleanup [Decision] posted and Fix-it on the code fix; waiting on the Data Steward and the code owner"
     if stage:
         nxt = stage
+    # Round B (2026-12-25): the live numbers and the briefs already out, so the CoS never states an MLR from memory
+    # (ra2: 'stays above band after the cleanup' when the cleanup brought it to 86.83) and never re-briefs a specialist
+    # from a reply conversation (ra2: Reserving twice, 29 s apart; only the first went through `claim`).
+    sc = sf.q(f"SELECT value, status FROM {CORE}.GD_SCORECARD_SNAPSHOT WHERE ord = 1")
+    live = {"mlr_pct": round(float(sc[0]["VALUE"]), 2), "status": sc[0]["STATUS"], "band": "86-87", "floor": 85} if sc else None
+    rem = sf.q(f"SELECT detail FROM {CORE}.GD_AUDIT_LOG WHERE action = 'REMEDIATE_BATCH' AND ts >= (SELECT MAX(event_ts) FROM "
+               f"{CORE}.GD_SIM_EVENTS WHERE event_type = 'FEED_RESEND') ORDER BY ts DESC LIMIT 1") if part == "part1" else []
+    m = re.search(r"MLR ([\d.]+) -> ([\d.]+)", rem[0]["DETAIL"]) if rem else None
+    cleanup = {"mlr_before": float(m.group(1)), "mlr_after": float(m.group(2))} if m else None
+    sent = {}
+    import sqlite3
+    for b, label in list(names.items()) + [("gd-fixit-engineer", "Fix-it")]:
+        try:
+            db = sqlite3.connect(f"file:{os.path.join(BOTS_HOME, b, 'sessions.db')}?mode=ro", uri=True)
+            rows_ = db.execute("SELECT created_at, title FROM sessions WHERE created_at > ? AND peer_source_bot_id = ? ORDER BY 1",
+                               (int(since), GOAL_BOT)).fetchall()
+            db.close()
+        except sqlite3.Error:
+            continue
+        if rows_:
+            sent[label] = [time.strftime("%H:%M:%S", time.localtime(a / 1000)) + " " + (t or "")[:60] for a, t in rows_]
     print(json.dumps({"run_started": at, "story_part": part, "conversations_since_this_breach": conv,
+                      "live_scorecard": live, "cleanup_result": cleanup, "briefs_already_sent": sent,
+                      "rule": ("Quote MLR and band status only from live_scorecard / cleanup_result above (re-run this before every post "
+                               "that states an MLR). A specialist listed in briefs_already_sent already has this breach: do not brief it "
+                               "again; send a follow-up only to ask something new it was not asked."),
                       "options_drafted": opts, "stage": stage, "next": nxt}, indent=1))
     return 0
 

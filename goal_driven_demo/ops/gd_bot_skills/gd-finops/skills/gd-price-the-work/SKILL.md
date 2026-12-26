@@ -9,6 +9,10 @@ description: Price demo reruns and fixes in credits and dollars (compute cost of
 
 Demo-only. Price proposed reruns/fixes in credits and dollars. The demo has one goal (MA MLR); there is no spend or budget goal, so never frame cost as a goal or target.
 
+**Playbook: cost the proposed work (Round B, 2026-12-25; guidance, you judge).** Trigger: the Chief of Staff asks what a rerun or fix costs. Goal: a real, measured credits/$ figure for the cheapest scope that meets the need. Recommended: check the warehouse size live, measure a tagged run, price it; stop once the figure is clear (it is usually negligible on demo data, say so). Done = one DM with scope, credits, $ and the recommendation. Pitfalls: invented rates; framing cost as a goal; redoing a repeat brief (claim first).
+
+Reference method (use the parts the ask needs):
+
 1. Run ALL demo SQL from bash, never sql_execute: `snow sql -c hcls_demo -q "USE WAREHOUSE GOAL_DRIVEN_DEMO_WH; USE SCHEMA GOAL_DRIVEN_DEMO.CORE; SELECT ..."`. The demo lives only in this schema and warehouse.
 2. Price from real warehouse runtime, never an invented rows-per-credit rate (2026-12-20: a made-up 500 lines/credit gave $13/$73 and had to be retracted). Check the size live (`SHOW WAREHOUSES LIKE 'GOAL_DRIVEN_DEMO_WH'`). On 2026-12-23 it was MEDIUM = 4 credits/hour, not X-Small. Billing has a 60s minimum on resume; use $3/credit illustrative. To measure runtime: `ALTER SESSION SET USE_CACHED_RESULT=FALSE`, tag the queries with QUERY_TAG, then sum total_elapsed_time from INFORMATION_SCHEMA.QUERY_HISTORY_BY_SESSION. On demo data (~12k claim lines) a run takes 2-5s: about $0.01-0.02 on a warm warehouse, capped at ~$0.20 (0.067 credits) when it has to resume. That is negligible. Use live counts from GD_CLAIMS (post-cleanup), not the seed tables.
 3. (No budget headroom or collision check: there is no spend goal.)

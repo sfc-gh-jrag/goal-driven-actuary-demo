@@ -5,7 +5,7 @@ updated: 2026-12-25T00:00:00.000Z
 ---
 
 # Specialist capability catalog (Round A, Jeevan 2026-12-25)
-You decide whom to involve and in what order from this catalog plus the live facts (scorecard, `demo_ops.py run-progress`, note `run-findings`). No fixed roster. Independent asks go out together in one turn; an ask waits only on a result it actually needs. Every brief ends with the persona-channel line from gd-goal-steward.
+You decide whom to involve and in what order from this catalog plus the live facts (scorecard, `demo_ops.py run-progress`, note `run-findings`). No fixed roster; best practice per scenario is in note `scenario-playbooks`. Independent asks go out together in one turn; an ask waits only on a result it actually needs. Every brief ends with the persona-channel line from gd-goal-steward.
 
 ## gd-data-quality-lineage (Data Quality)
 - Can: check feed freshness, duplicate loads (same claim_id+line_no twice in GD_CLAIMS), PHI masking; show lineage; open the Jira data incident (`demo_ops.py dq-incident`, prints this run's key); after the Data Steward approves, run `demo_ops.py remediate <KEY> "<approval>"` (quarantine + Jira before/after + resolve).

@@ -25,6 +25,25 @@ os.makedirs(OUT, exist_ok=True)
 T0 = time.time()
 rows, fails = [], 0
 
+# Round B (2026-12-25): sample the live MLR all run, so every MLR % and band claim the CoS posts can be checked against
+# the scorecard at the time it was posted (ra2: 'stays above band after the cleanup' when the cleanup alone fixed it).
+import threading
+MLR_SAMPLES = []  # (unix t, value, status)
+
+
+def _sample_mlr():
+    sf = d._Sf()
+    while True:
+        try:
+            r = sf.q(f"SELECT value, status FROM {d.CORE}.GD_SCORECARD_SNAPSHOT WHERE ord = 1")[0]
+            MLR_SAMPLES.append((time.time(), float(r["VALUE"]), r["STATUS"]))
+        except Exception:  # noqa: BLE001  (a dropped sample is fine; the check allows a window)
+            pass
+        time.sleep(5)
+
+
+threading.Thread(target=_sample_mlr, daemon=True).start()
+
 
 class StopRun(Exception):
     pass
@@ -340,6 +359,45 @@ if not stopped:
         return db.execute("SELECT COUNT(*) FROM sessions WHERE created_at > ? AND peer_source_bot_id = ?", (int(T0 * 1000), d.GOAL_BOT)).fetchone()[0]
     inv = {b: briefed(b) for b in ("gd-data-quality-lineage", "gd-fixit-engineer", "gd-reserving", "gd-trend-analyst", "gd-finops")}
     rec("right specialists involved: data check, code fix and option pricing", all(inv[b] for b in ("gd-data-quality-lineage", "gd-fixit-engineer", "gd-reserving")), str(inv), final=True)
+    # Round B (2026-12-25): no duplicate brief to the same specialist within 60 s (ra2: Reserving twice, 29 s apart)
+    dup60 = []
+    for b in inv:
+        db = sqlite3.connect(f"file:{os.path.expanduser(f'~/.snowflake/bots/bots/{b}/sessions.db')}?mode=ro", uri=True)
+        cs = [r[0] for r in db.execute("SELECT created_at FROM sessions WHERE created_at > ? AND peer_source_bot_id = ? ORDER BY 1", (int(T0 * 1000), d.GOAL_BOT))]
+        dup60 += [f"{b} {datetime.fromtimestamp(x / 1000):%H:%M:%S}+{(y - x) // 1000}s" for x, y in zip(cs, cs[1:]) if y - x <= 60000]
+    rec("no duplicate brief to the same specialist within 60 s", not dup60, ", ".join(dup60) or "none", final=True)
+    # Round B: every MLR % the CoS posts in #demo-gd-chief-of-staff is one the live scorecard held up to then (incl. 'before'
+    # figures), a real option landing/forward/current figure, or the cleanup's after-figure, within 0.05 pt; and no
+    # 'still/stays above band' claim while the scorecard (or the cleanup's after-figure, before it ran) is in band.
+    opt_vals = [float(v) for r in d.sq(f"SELECT landing_mlr_forward a, basis_mlr_forward b, current_mlr_rolling c FROM {d.CORE}.GD_OPTIONS") for v in r.values() if v is not None]
+    rem = d.sq(f"SELECT detail FROM {d.CORE}.GD_AUDIT_LOG WHERE action = 'REMEDIATE_BATCH' ORDER BY ts DESC LIMIT 1")
+    m_ = _re.search(r"MLR ([\d.]+) -> ([\d.]+)", rem[0]["DETAIL"]) if rem else None
+    after = float(m_.group(2)) if m_ else None
+    consts = [85.0, 85.5, 86.0, 86.5, 87.0] + ([after] if after else [])
+    feb = min((t for t, v, s_ in MLR_SAMPLES if abs(v - 88.66) < 0.06), default=None)  # first sample of the Part 2 close
+    above = _re.compile(r"(stays?|still|remains?|keeps?)\b[^.\n]{0,40}\b(above|over|out of|outside)\b[^.\n]{0,15}(band|86-87|87)", _re.I)
+    wrong, n_fig = [], 0
+    for msg in d.since_marker(d.COS_CH):
+        t, txt = float(msg["ts"]), msg.get("text") or ""
+        if t < T0 or not txt.startswith("[CoS]"):
+            continue
+        held = [v for ts_, v, _ in MLR_SAMPLES if ts_ <= t + 5]
+        now_s = next((s_ for ts_, v, s_ in reversed(MLR_SAMPLES) if ts_ <= t + 5), None)
+        for x in _re.findall(r"(\d{2}\.\d{1,2})\s?%", txt):
+            x = float(x)
+            if not 80 <= x <= 95:
+                continue
+            n_fig += 1
+            if not any(abs(x - v) <= 0.05 for v in held + opt_vals + consts):
+                wrong.append(f"{x}% at {datetime.fromtimestamp(t):%H:%M:%S}")
+        hit = next((h for h in above.finditer(txt) if not _re.search(r"\b(if|unless|whether|in case|should)\b", txt[max(0, h.start() - 40):h.start()], _re.I)), None)
+        if hit:
+            part1 = feb is None or t < feb
+            fixed = after is not None and 86 <= after <= 87 and part1
+            if now_s == "on_track" or (fixed and ("duplicate" in txt.lower() or "cleanup" in txt.lower())):
+                wrong.append(f"band claim at {datetime.fromtimestamp(t):%H:%M:%S}: {txt[:90]!r}")
+    rec("CoS MLR figures and band claims match the live scorecard (0.05 pt)", not wrong and len(MLR_SAMPLES) > 10,
+        (", ".join(wrong) or f"{n_fig} MLR figures checked against {len(MLR_SAMPLES)} samples"), final=True)
     runs = d.gh_json("run", "list", "-R", d.GH_REPO, "--workflow", "fixit_open_pr.yml", "-L", "5", "--json", "conclusion,createdAt")
     mine = [r for r in runs if r["createdAt"] >= datetime.fromtimestamp(T0, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")]
     rec("GitHub: one green Fix-it run, no red X", len(mine) >= 1 and all(r["conclusion"] == "success" for r in mine), str([r["conclusion"] for r in mine]), final=True)
