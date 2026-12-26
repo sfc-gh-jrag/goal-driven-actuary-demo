@@ -506,3 +506,23 @@ Note, run 2: the test harness replied `approve` to a leftover pre-reset `[TEST] 
 - **Reserving** reads them (`demo_ops.py findings gd-trend-analyst --wait 420`, falls back to its own driver-mix), designs 2-4 levers and sizes, prices with `demo_ops.py price-options <file.json>` (dry run) and writes with `--commit`. Procedure `GD_SIM_PRICE_OPTIONS(OPTS, COMMIT)` (sql/14_round_c_options.sql) computes every option's MLR impact on the forward basis and enforces in code: any option below the 85% floor refuses the whole set (nothing written); the recommendation must land 86.1-86.4% (realized MLR ends ~0.5 pt above the forward landing; rc2 landed 86.55 and ended 87.05) and becomes OPT-1. `GD_SIM_DRAFT_OPTIONS()` (the canned four) is retired; `GD_SIM_APPLY_OPTION` also re-checks the stored landing against the floor.
 - **FinOps** only when compute cost matters; prices from live warehouse metering / measured runs.
 - Install: `snow sql -c hcls_demo -f sql/14_round_c_options.sql` after sql/04. E2E adds: every option has a computed MLR impact, none below 85%, figures re-price within 0.05 pt and match the workbook forward MLR, the [Decision] shows each option's MLR figure, and the set is not the canned list.
+
+### Round C sign-off (2026-12-26): tag `exec-ready-2026-12-26-roundC`
+
+Two consecutive full E2E ALL PASS on the fully agentic build: rcf3 (13:25-13:44 ET, 52/52) and rcf4 (13:54-14:13 ET, 52/52), commit c3c653a (`console/tests/evidence/night_rcf3.md`, `night_rcf4.md`).
+
+**What the bots decide (agentic):**
+- Chief of Staff drafts the goal itself, plans the team from note `capability-catalog` per breach (the scenario playbooks), and posts a `[CoS] Plan` with a `Why:` line.
+- Data Quality decides bad data vs real cost and logs the Jira incident; Fix-it writes the intake guard PR.
+- Trend picks its own cuts and drivers from live data (rcf4: +$299K / +1.6 MLR pts excess, nearly all outpatient; Lakeside infusion utilization ~60%, new Lakeside lab ~27%, Northgate imaging unit cost ~8%).
+- Reserving designs and sizes its own levers (rcf4: OPT-1 Lakeside outpatient site-of-care and utilization program -2.63 pts -> 86.24%; OPT-2 Northgate imaging contract repricing -0.29 pts -> 88.58%).
+
+**What stays fixed (guardrails, in code):** Jeevan's / persona approvals in Slack and GitHub; the `[Decision]` gate; the 85% MLR floor and 86.1-86.4% landing in `GD_SIM_PRICE_OPTIONS`; injected scenarios (feed resend, Feb close, fast-forward); one brief per specialist per breach (`demo_ops.py brief` tokens); say guard on live MLR; code-lock (repo read-only during a demo, changes only via the Fix-it PR).
+
+**C3 fix (rcf2):** the CoS harness hung on `session/new` ~20 min, all 3 re-starts of the single "Part 1 goal met" wake timed out, and Scenario 2 stayed locked. `console_wakes` now re-arms that wake with a fresh task while the "Part 1 done" post is missing (CoS idle, none running, 6+ min apart, max 3).
+
+**Fall back to Round B (`exec-ready-2026-12-25-roundB`, 398979b):**
+1. `python3 goal_driven_demo/ops/demo_ops.py code-lock off; git checkout exec-ready-2026-12-25-roundB` (detached; never move or re-tag it).
+2. Bots: copy `goal_driven_demo/ops/gd_notes_golden/*` to `~/.snowflake/bots/gd_notes_golden/` and `goal_driven_demo/ops/gd_bot_skills/*` into each bot's skills (or restore from `/tmp/gd_roundB_backup` / `/tmp/gd_roundB_backup2_*`); the next reset restores notes from the golden copy.
+3. DB: re-run the Round B SQL (`snow sql -c hcls_demo -f install.sql`); Round B uses `GD_SIM_DRAFT_OPTIONS()` (the canned four), not sql/14.
+4. Console: `cd goal_driven_demo/console && snow app deploy -c hcls_demo`; then `bash console_agent.sh stop; bash console_agent.sh start`, reset, and run one E2E.
