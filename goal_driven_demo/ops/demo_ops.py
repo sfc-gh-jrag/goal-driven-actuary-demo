@@ -2753,9 +2753,26 @@ def console_wakes(sf, f):
         st["fired"].append("auto_epilogue")
         threading.Thread(target=lambda: _Sf().q(f"CALL {CORE}.GD_SIM_FAST_FORWARD(3)"), daemon=True).start()
         print(time.strftime("%H:%M:%S"), "monitoring on: started the simulated epilogue (3 closes)", flush=True)
+    # Re-arm the Part 1 wrap-up if it never landed (rcf2 2026-12-26: the CoS harness hung on session/new for 20 min, all
+    # 3 re-starts of the one wake task timed out, nothing asked again, and Scenario 2 stayed locked). Only while the post
+    # is missing, the CoS is idle and no such task is running; a fresh task, at most 3 times, 6+ min apart.
+    fired_at = st.setdefault("fired_at", {})
+    rearm = st.setdefault("rearm", {})
+    if ("part1_met" in st["fired"] and get("p1_wrap")[0] != "true" and "FEB_CLOSE" not in ev
+            and time.time() - fired_at.get("part1_met", time.time()) > 360 and rearm.get("part1_met", 0) < 3
+            and (bot_last_active(GOAL_BOT) or 1e9) > 120):
+        old = [t for t in tasks() if t.get("personaId") == GOAL_BOT and t.get("status") == "open"
+               and t["title"] == "[GD run] " + wakes["part1_met"][1]]
+        if not any(t.get("working") for t in old):
+            for t in old:
+                http("DELETE", SNOWBOTS + "/tasks/" + t["id"])
+            st["fired"].remove("part1_met")
+            rearm["part1_met"] = rearm.get("part1_met", 0) + 1
+            print(time.strftime("%H:%M:%S"), f"Part 1 wrap-up still missing: re-arming the wake ({rearm['part1_met']}/3)", flush=True)
     for k, (cond, title, notes) in wakes.items():  # noqa: B007
         if cond and k not in st["fired"] and cos_task(title, notes):
             st["fired"].append(k)
+            fired_at[k] = time.time()
             print(time.strftime("%H:%M:%S"), "woke CoS:", k, flush=True)
     # A wake task created while the CoS was busy can stay queued (never started): 'Draft next month's review update'
     # sat open on 2026-12-20. Re-start any open, idle [GD run] CoS task older than 2 min, at most 3 times each.
