@@ -5,7 +5,8 @@
 -- OPTS: array of {name, description, lever, category, subcategory?, provider?, reduction_pct (0 < r <= 0.95)}.
 -- COMMIT_OPTS = FALSE: price only (try sizes). TRUE: write GD_OPTIONS, with the guardrails enforced in code:
 --   * any option landing below the MLR floor -> the whole set is refused, nothing written (no breaching option is ever proposed)
---   * at least one option must land between target_low+0.2 and the band middle+0.1 (savings realize at ~90%, so it still ends in band); the in-band option nearest the band middle becomes OPT-1
+--   * at least one option must land between target_low+0.1 and target_low+0.4 (the realized MLR ends ~0.5 pt above the forward
+--     landing as savings ramp in: rc2 2026-12-26 landed 86.55 and ended 87.05); the in-band option nearest the band middle becomes OPT-1
 --     (the recommendation), the rest OPT-2.. by size of impact.
 CREATE OR REPLACE PROCEDURE GOAL_DRIVEN_DEMO.CORE.GD_SIM_PRICE_OPTIONS(OPTS VARIANT, COMMIT_OPTS BOOLEAN)
 RETURNS VARIANT LANGUAGE SQL EXECUTE AS OWNER AS
@@ -49,7 +50,7 @@ BEGIN
            'mlr_impact_pts', impact, 'landing_mlr_forward', landing, 'annual_savings_usd', ROUND(-impact * :usd_pt),
            'below_floor', landing < :fl, 'in_band', landing BETWEEN :tl AND :th, 'warning_below_85_5', landing < :fl + 0.5, 'invalid', invalid))
            WITHIN GROUP (ORDER BY idx),
-         COUNT_IF(invalid IS NOT NULL), COUNT_IF(invalid IS NULL AND landing < :fl), COUNT_IF(invalid IS NULL AND landing BETWEEN :tl + 0.2 AND (:tl + :th)/2 + 0.1)
+         COUNT_IF(invalid IS NOT NULL), COUNT_IF(invalid IS NULL AND landing < :fl), COUNT_IF(invalid IS NULL AND landing BETWEEN :tl + 0.1 AND :tl + 0.4)
     INTO :priced, :n_inv, :n_bad, :n_band FROM GD_TMP_PRICED;
   IF (NOT :COMMIT_OPTS) THEN
     RETURN OBJECT_CONSTRUCT('committed', FALSE, 'basis_mlr_forward', ROUND(:mlr,2), 'current_mlr_rolling', ROUND(:cur,2),
@@ -60,14 +61,14 @@ BEGIN
       :n_inv || ' invalid, ' || :n_bad || ' below floor, ' || :n_band || ' in band';
     RETURN OBJECT_CONSTRUCT('committed', FALSE, 'refused', IFF(:n_bad > 0,
         'Refused: ' || :n_bad || ' option(s) would push forward MLR below the ' || :fl || '% floor. Drop or resize them; never propose them.',
-        IFF(:n_inv > 0, 'Refused: invalid option(s), see invalid', 'Refused: no option lands between ' || (:tl + 0.2) || '% and ' || ((:tl + :th)/2 + 0.1) || '% (the savings ramp in at 90%, so the recommendation must land low-to-mid band); resize the one you recommend')),
+        IFF(:n_inv > 0, 'Refused: invalid option(s), see invalid', 'Refused: no option lands between ' || (:tl + 0.1) || '% and ' || (:tl + 0.4) || '% (the realized MLR ends ~0.5 pt above the forward landing as savings ramp in, so the recommendation must land low in the band); resize the one you recommend')),
       'basis_mlr_forward', ROUND(:mlr,2), 'floor', :fl, 'options', :priced);
   END IF;
   DELETE FROM GOAL_DRIVEN_DEMO.CORE.GD_OPTIONS;
   INSERT INTO GOAL_DRIVEN_DEMO.CORE.GD_OPTIONS (option_id, name, description, mlr_impact_pts, annual_savings_usd, below_floor_flag, status,
       slice_category, slice_subcategory, slice_provider, reduction_pct, effective_month, applied_ts, realized_mlr_impact_pts, annual_savings_demo_book_usd,
       basis_mlr_forward, current_mlr_rolling, landing_mlr_forward, note)
-  SELECT 'OPT-' || ROW_NUMBER() OVER (ORDER BY IFF(landing BETWEEN :tl + 0.2 AND (:tl + :th)/2 + 0.1, ABS(landing - ((:tl + :th)/2 - 0.05)), 999), impact),
+  SELECT 'OPT-' || ROW_NUMBER() OVER (ORDER BY IFF(landing BETWEEN :tl + 0.1 AND :tl + 0.4, ABS(landing - (:tl + 0.25)), 999), impact),
     name, description || IFF(lever = '', '', ' (lever: ' || lever || ')'), impact, ROUND(-impact * :usd_pt), FALSE, 'DRAFT',
     cat, sub, prv, red, NULL, NULL, NULL, ROUND(red*fwd_spend*12), ROUND(:mlr,2), ROUND(:cur,2), landing,
     'built by Reserving from the drivers; priced by GD_SIM_PRICE_OPTIONS on the forward basis (credibility-weighted); current rolling MLR shown for reference'
