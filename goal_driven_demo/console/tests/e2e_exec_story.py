@@ -429,7 +429,10 @@ if not stopped:
         bool(OPTS) and not incons and basis_ok, f"inconsistent: {incons or 'none'}; workbook forward {wbf}", final=True)
     dec = next((m.get("text") or "" for m in top if m.get("_ch") == d.CA_CH and any(w in m["text"].lower() for w in d.DECISION_KINDS["options"])), "")
     def shows_mlr(oid):
-        return any(_re.search(r"-?\d+(?:\.\d+)?\s?(?:MLR\s)?(?:pts?|points?|%)", seg, _re.I) for seg in _re.split(r"\n|(?<=[.;])\s", dec) if _re.search(rf"\b{oid}\b", seg))
+        # the option's own text: from each mention of its id to the next option id or the end of that line (rc1 try3: the
+        # impact came one sentence after 'Recommend OPT-1: <what it does>.')
+        segs = [_re.split(r"\bOPT-\d+\b|\n", dec[m_.end():], maxsplit=1)[0] for m_ in _re.finditer(rf"\b{oid}\b", dec)]
+        return any(_re.search(r"-?\d+(?:\.\d+)?\s?(?:MLR\s)?(?:pts?|points?|%)", seg, _re.I) for seg in segs)
     missing = [o["OPTION_ID"] for o in OPTS if not shows_mlr(o["OPTION_ID"])]
     rec("options [Decision]: every proposed option is shown with its MLR impact", bool(dec) and not missing, f"missing: {missing or 'none'}", final=True)
     canned = {"site-of-care steering for infusion", "contract repricing at lakeside", "prior-auth for high-cost imaging", "narrow network: exclude lakeside op"}
