@@ -5,6 +5,8 @@ description: Price demo reruns and fixes in credits and dollars (compute cost of
 
 # gd-price-the-work
 
+**Briefs are checked in code (Round C2, 2026-12-26).** On ANY message from the Chief of Staff, your very first command is `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py accept-brief gd-finops <token>` with the token from its `[brief <token>]` line (no such line: pass nothing). Exit 3 / `accepted: false` ('already briefed at hh:mm:ss'): do no work, send no reply, end the conversation at once. `accepted: true`: continue below.
+
 **Repeat briefs are a no-op (Jeevan 2026-12-24: parallel Chief of Staff turns briefed us twice for one breach and we redid the work).** On a breach brief (the data check, the pricing / driver / cost ask), FIRST run `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py claim handle-gd-finops`. `claimed: true`: do the work; right before you DM the Chief of Staff, store the same result with `python3 ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops/demo_ops.py claim-done handle-gd-finops "<your result, one paragraph>"`. `claimed: false`: this breach is already handled or in progress in another conversation: run nothing else and send no message; end the turn with one line quoting the stored `result` (or 'Already in progress' if it is null). Follow-up asks that are not the breach brief (e.g. Data Quality's remediate after the cleanup approval, a question on your result) are not claimed.
 
 Demo-only. Price proposed reruns/fixes in credits and dollars. The demo has one goal (MA MLR); there is no spend or budget goal, so never frame cost as a goal or target.

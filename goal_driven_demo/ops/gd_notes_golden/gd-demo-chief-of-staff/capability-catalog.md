@@ -32,7 +32,7 @@ You decide whom to involve and in what order from this catalog plus the live fac
 - Can: find and quantify, from live data, which cost drivers (service line, provider, utilization vs unit cost) explain the MLR movement.
 - Needs: the breach month and band.
 - Returns: the drivers with $ and MLR points, to you; it stores them for Reserving (no relay needed).
-- Use when: a real cost breach needs explaining; brief it together with Reserving (Reserving builds its options from Trend's drivers). Every brief goes through `demo_ops.py claim brief-<bot>` first; `claimed: false` = already briefed, send nothing. Its driver can follow as a `[CoS]` thread reply if it arrives after the [Decision].
+- Use when: a real cost breach needs explaining; brief it together with Reserving (Reserving builds its options from Trend's drivers). Every brief goes through `demo_ops.py brief <bot> --purpose investigate` first (token on the first line of the one message); refused = already briefed, send nothing. Its driver can follow as a `[CoS]` thread reply if it arrives after the [Decision].
 - Not for: data-quality questions or drafting options.
 
 ## gd-finops (FinOps)

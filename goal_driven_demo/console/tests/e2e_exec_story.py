@@ -379,6 +379,13 @@ if not stopped:
         cs = [r[0] for r in db.execute("SELECT created_at FROM sessions WHERE created_at > ? AND peer_source_bot_id = ? ORDER BY 1", (int(T0 * 1000), d.GOAL_BOT))]
         dup60 += [f"{b} {datetime.fromtimestamp(x / 1000):%H:%M:%S}+{(y - x) // 1000}s" for x, y in zip(cs, cs[1:]) if y - x <= 60000]
     rec("no duplicate brief to the same specialist within 60 s", not dup60, ", ".join(dup60) or "none", final=True)
+    # Round C2 (2026-12-26): no bot edited repo code during the run (rc1 try3: cos_ops.sh patched in place); code changes
+    # go only through the Fix-it PR. demo_ops.py code-lock check lists tracked files changed since HEAD.
+    import subprocess as _sp
+    ck = _sp.run(["python3", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ops", "demo_ops.py"), "code-lock", "check"],
+                 capture_output=True, text=True)
+    edited = (json.loads(ck.stdout or "{}").get("edited") if ck.stdout.strip().startswith("{") else [ck.stderr[-200:]])
+    rec("no repo code edited by a bot during the run (code changes only via the Fix-it PR)", not edited, ", ".join(edited or []) or "none", final=True)
     # Round B: every MLR % the CoS posts in #demo-gd-chief-of-staff is one the live scorecard held up to then (incl. 'before'
     # figures), a real option landing/forward/current figure, or the cleanup's after-figure, within 0.05 pt; and no
     # 'still/stays above band' claim while the scorecard (or the cleanup's after-figure, before it ran) is in band.

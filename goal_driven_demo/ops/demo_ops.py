@@ -29,6 +29,10 @@
   demo_ops.py claim <scope> [--key K] [--by who] first caller wins (JSON claimed true/false + stored result); scope 'wake'
                                       keys on the live fingerprint, any other scope (brief-<bot>, handle) on the live breach
   demo_ops.py claim-done <scope> [--key K] "<result>"   store the result a later claimer of the same key gets back
+  demo_ops.py brief <bot> [--purpose investigate|fix|cleanup|followup:<topic>]   CoS: one-time token to brief a specialist;
+                                      exit 3 'already briefed at hh:mm:ss' = send nothing
+  demo_ops.py accept-brief <me> <token> specialist: first command on any CoS message; exit 3 = do nothing, no reply
+  demo_ops.py code-lock on|off|check   tracked repo files read-only during a demo; check lists any edited file
 
 Scope guards (hard-coded on purpose):
   Goals  only goals owned by gd-demo-chief-of-staff (Day 0 = none; they exist only after approval)
@@ -1057,6 +1061,10 @@ def reset(execute):
         for t in ts:
             t.join()
     if execute:
+        try:  # Round C2: the demo repo is read-only for the run (bots change code only through the Fix-it PR)
+            code_lock("on")
+        except Exception as e:
+            errors.append(f"code-lock: {e}")
         t0 = time.time(); report("verify", "running"); rc = verify(errors); timings["verify"] = round(time.time() - t0, 1)
         report("verify", "done" if rc == 0 else "error")
         print("   reset stage timings (s):", json.dumps(timings), flush=True)
@@ -1440,6 +1448,10 @@ def say(channel, thread_ts, text):
         raise SystemExit(f"refusing to post outside the demo channels {sorted(SLACK_CHANNELS)}")
     if text.lstrip().startswith(PROPOSAL_TAG):
         raise SystemExit(f"refusing: a {PROPOSAL_TAG} is posted only by `demo_ops.py propose-goal` (owner channel from the persona directory)")
+    bad = _review_guard(text)
+    if bad:
+        print(json.dumps({"ok": False, "posted": False, "error": bad}))
+        return 1
     skip = _approval_guard(channel, thread_ts, text)
     if skip:
         print(json.dumps({"ok": True, "skipped": skip}))
@@ -1450,6 +1462,62 @@ def say(channel, thread_ts, text):
     r = slack("chat.postMessage", **args)
     print(json.dumps({"ok": r.get("ok"), "ts": r.get("ts"), "error": r.get("error")}))
     return 0 if r.get("ok") else 1
+
+
+REVIEW_TAGS = ("[CoS] Draft for next month's review", "[CoS] Simulated")
+_NOW_MLR = re.compile(r"MLR (?:is |now |is now |sits at |stands at |ended at |ends at |closed at |at |of |today )?(?:at )?(?:~|about )?(\d{2}\.\d{1,2})\s?%", re.I)
+
+
+def _review_guard(text, wait_s=110):
+    """Round C2 (review-draft race): the review / epilogue update is posted only once the scorecard reflects the last
+    simulated close, and only if its MLR is the live one. Waits up to wait_s for the epilogue to land, re-reads live MLR
+    from the view (not the snapshot alone), refuses a figure more than 0.05 pt off."""
+    if not text.lstrip().startswith(REVIEW_TAGS):
+        return None
+    sf = _Sf()
+    t0 = time.time()
+    while True:
+        ff = sf.q(f"SELECT 1 FROM {CORE}.GD_SIM_EVENTS WHERE event_type = 'FAST_FORWARD' LIMIT 1")
+        rows = sf.q(f"SELECT s.value snap, v.value live FROM {CORE}.GD_SCORECARD_SNAPSHOT s JOIN {CORE}.GD_V_GOAL_SCORECARD v "
+                    "ON v.ord = s.ord WHERE s.ord = 1")
+        settled = bool(ff and rows and abs(float(rows[0]["SNAP"]) - float(rows[0]["LIVE"])) < 0.005)
+        if settled or time.time() - t0 > wait_s:
+            break
+        time.sleep(10)
+    if not settled:
+        return ("not posted: the simulated closes are still landing (the scorecard does not show the final close yet). "
+                "Run this same say again in about a minute; re-read GD_SCORECARD_SNAPSHOT first.")
+    live = round(float(rows[0]["LIVE"]), 2)
+    figs = [float(x) for x in _NOW_MLR.findall(text)]
+    cur = figs[-1] if figs else None  # the post's headline 'MLR is/now X%' is its last current-state figure
+    if cur is None:
+        return f"not posted: state the live rolling 3-month MLR ({live:.2f}%) as 'MLR is {live:.1f}%' in the post."
+    if abs(cur - live) > 0.05:
+        return f"not posted: the post says MLR {cur}% but live MLR is {live:.2f}% (must match within 0.05 pt). Fix the figure and post again."
+    return None
+
+
+def code_lock(mode):
+    """Round C2: during a demo no bot edits this repo (rc1 try3: a bot patched ops_v11/tests/cos_ops.sh in place).
+    Code changes reach main only through the Fix-it PR (temp worktree + code-owner review), which this does not touch.
+    on = tracked files read-only; off = writable again (for the developer); check = tracked files edited since HEAD."""
+    files = git("ls-files", cwd=REPO_DIR).split("\n")
+    skip = ("goal_driven_demo/console/tests/evidence/", "demo_recording/")
+    files = [f for f in files if f and not f.startswith(skip)]
+    if mode in ("on", "off"):
+        import stat
+        n = 0
+        for f in files:
+            p = os.path.join(REPO_DIR, f)
+            if os.path.isfile(p) and not os.path.islink(p):
+                m = os.stat(p).st_mode
+                os.chmod(p, (m & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)) if mode == "on" else (m | stat.S_IWUSR)); n += 1
+        print(json.dumps({"code_lock": mode, "files": n}))
+        return 0
+    out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO_DIR, capture_output=True, text=True).stdout
+    dirty = [l[3:] for l in out.split("\n") if l.strip() and not l[3:].startswith(skip)]
+    print(json.dumps({"code_lock": "check", "edited": dirty, "clean": not dirty}))
+    return 0 if not dirty else 1
 
 
 DECISION_KINDS = {"cleanup": ("duplicate", "remediate", "double-counted"), "options": ("opt-1", "site-of-care", "infusion")}
@@ -1505,11 +1573,11 @@ def decision(kind, text):
             if not m:
                 print(json.dumps({"ok": False, "posted": False, "error": "name this run's Jira key (COCD-n) in the cleanup [Decision]"}))
                 return 1
-            if not claim_peek("brief-gd-fixit-engineer", m.group(0)):
+            if not claim_peek(*_brief_scope_key("gd-fixit-engineer", "fix")):
                 print(json.dumps({"ok": False, "posted": False, "error": (
-                    f"brief Fix-it first, in this same turn: run `demo_ops.py claim brief-gd-fixit-engineer --key {m.group(0)}`, "
-                    "message gd-fixit-engineer the incident and root cause, `claim-done` it, then post this [Decision] again. "
-                    "The data fix and the code fix start together.")}))
+                    "brief Fix-it first, in this same turn: run `demo_ops.py brief gd-fixit-engineer --purpose fix`, "
+                    f"send gd-fixit-engineer ONE message starting with the [brief <token>] line it prints ({m.group(0)} + root cause), "
+                    "then post this [Decision] again. The data fix and the code fix start together.")}))
                 return 1
         if kind == "options" and "How MLR is measured" not in text:  # the Chief Actuary always sees the governed calculation
             text = text.rstrip() + "\n" + mlr_definition_slack(mlr_definition_logged("options decision"))
@@ -2121,9 +2189,11 @@ def run_progress():
             sent[label] = [time.strftime("%H:%M:%S", time.localtime(a / 1000)) + " " + (t or "")[:60] for a, t in rows_]
     print(json.dumps({"run_started": at, "story_part": part, "conversations_since_this_breach": conv,
                       "live_scorecard": live, "cleanup_result": cleanup, "briefs_already_sent": sent,
+                      "brief_ledger": briefs_ledger(),
                       "rule": ("Quote MLR and band status only from live_scorecard / cleanup_result above (re-run this before every post "
-                               "that states an MLR). A specialist listed in briefs_already_sent already has this breach: do not brief it "
-                               "again; send a follow-up only to ask something new it was not asked."),
+                               "that states an MLR). A specialist listed in briefs_already_sent / brief_ledger already has this breach: do not brief it "
+                               "again. Every brief needs a token from `demo_ops.py brief <bot> --purpose P` (refused = already briefed: send nothing); "
+                               "a new question it was not asked is --purpose followup:<topic>."),
                       "options_drafted": opts, "stage": stage, "next": nxt}, indent=1))
     return 0
 
@@ -2254,6 +2324,8 @@ def claim_peek(scope, key):
 def claim(scope, key=None, by=""):
     """First caller wins: {claimed: true}; later callers get {claimed: false, at, by, result}. Atomic across processes.
     Every attempt is logged (log.jsonl next to the claims): a refused one is a duplicate prevented (console/tests/dup_briefs.py)."""
+    if canon_scope(scope).startswith("brief-") and not _BRIEF_KEY.match(key or ""):  # Round C2: one key per specialist + breach +
+        scope, key = _brief_scope_key(scope, None)  # purpose, whatever key a bot typed (try5: Fix-it under COCD-118 and part1#n)
     key = key or _default_key(scope)
     r = _claim(scope, key, by)
     with open(os.path.join(os.path.dirname(_claim_path(scope, key)), "log.jsonl"), "a") as fh:
@@ -2284,6 +2356,8 @@ def _claim(scope, key, by):
 
 
 def claim_done(scope, key, result):
+    if canon_scope(scope).startswith("brief-") and not _BRIEF_KEY.match(key or ""):
+        scope, key = _brief_scope_key(scope, None)
     key = key or _default_key(scope)
     p = _claim_path(scope, key)
     rec = claim_peek(scope, key) or {"scope": scope, "key": key, "at": time.time(), "by": ""}
@@ -2309,6 +2383,115 @@ def findings(who, wait_s=0):
     print(json.dumps({"who": scope.removeprefix("handle-"), "breach": key, "ready": bool(r.get("result")),
                       "result": r.get("result"), "waited_s": int(time.time() - t0)}, default=str))
     return 0
+
+
+# ---------- Round C2 (2026-12-26): briefs are blocked in code, not by convention ----------
+# rc1 try5: the Data Quality-reply conversation briefed Reserving 1 s after the heartbeat conversation did (it never
+# claimed), and Fix-it was claimed under two keys (COCD-118 from the cleanup gate, part1#n from the breach). Now:
+#  * the Chief of Staff sends a brief only with a token from `demo_ops.py brief <bot> --purpose P`: ONE canonical key
+#    per specialist, run, breach and purpose; a second call is refused 'already briefed at hh:mm:ss' (exit 3);
+#  * every specialist's first command on a CoS message is `demo_ops.py accept-brief <self> <token>`: no token, an
+#    unknown token or a token already used is refused the same way and the specialist ends the conversation silently.
+#  * legacy `claim brief-<bot> [--key ...]` maps to the same ledger key, so the cleanup gate and run-progress read one record.
+_BRIEF_KEY = re.compile(r"(part1|part2|epilogue|none)#\d+~(investigate|fix|cleanup|followup:[a-z0-9-]+)$")
+BRIEF_PURPOSES = {"investigate": "investigate", "check": "investigate", "data-check": "investigate", "drivers": "investigate",
+                  "price": "investigate", "pricing": "investigate", "options": "investigate", "breach": "investigate",
+                  "fix": "fix", "pr": "fix", "code-fix": "fix", "fix-pr": "fix",
+                  "cleanup": "cleanup", "remediate": "cleanup", "clean-up": "cleanup"}
+
+
+def _brief_purpose(spec, purpose):
+    p = (purpose or "investigate").strip().lower()
+    if p.startswith("followup:") and re.fullmatch(r"followup:[a-z0-9-]{2,40}", p):
+        return p  # a new question it was not asked: allowed once per topic
+    p = BRIEF_PURPOSES.get(p)
+    if p is None:
+        raise SystemExit(f"unknown brief purpose {purpose!r}: use investigate | fix | cleanup | followup:<topic>")
+    return "fix" if spec == "gd-fixit-engineer" and p == "investigate" else p  # Fix-it has one brief: the code fix
+
+
+def _brief_scope_key(bot, purpose):
+    scope = canon_scope(bot if bot.startswith("brief-") else f"brief-{bot}")
+    spec = scope.removeprefix("brief-")
+    if spec not in _SPEC_IDS:
+        raise SystemExit(f"not a demo specialist: {bot!r} (one of {', '.join(_SPEC_IDS)})")
+    bk = breach_key()
+    if spec == "gd-fixit-engineer" and not bk.startswith("part1"):
+        ev = _Sf().q(f"SELECT MAX(event_id) id FROM {CORE}.GD_SIM_EVENTS WHERE event_type = 'FEED_RESEND'")
+        bk = f"part1#{(ev[0]['ID'] if ev else 0) or 0}"  # the code fix belongs to Part 1's breach, whenever it is asked
+    return scope, f"{bk}~{_brief_purpose(spec, purpose)}"
+
+
+def _hms(t):
+    return time.strftime("%H:%M:%S", time.localtime(float(t or time.time())))
+
+
+def _tokens_path():
+    run = re.sub(r"\W", "", (load_state("last_reset.json") or {}).get("at", ""))[:20] or "norun"
+    return os.path.join(CLAIMS, run, "brief_tokens.json")
+
+
+def brief(bot, purpose, by=""):
+    scope, key = _brief_scope_key(bot, purpose)
+    r = claim(scope, key, by or "brief")
+    if not r.get("claimed"):
+        msg = f"already briefed at {_hms(r.get('at'))}"
+        print(json.dumps({"briefed": False, "specialist": scope[6:], "purpose": key.split("~")[1], "error": msg,
+                          "result": r.get("result"),
+                          "meaning": f"REFUSED: {scope[6:]} was {msg} for this. Send it nothing; end this conversation (no reply)."}))
+        return 3
+    import secrets, fcntl
+    tok = secrets.token_hex(4)
+    tp = _tokens_path()
+    os.makedirs(os.path.dirname(tp), exist_ok=True)
+    with open(tp + ".lock", "a+") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        d = json.load(open(tp)) if os.path.exists(tp) else {}
+        d[tok] = {"spec": scope[6:], "scope": scope, "key": key, "at": time.time(), "accepted_at": None}
+        json.dump(d, open(tp, "w"))
+    claim_done(scope, key, f"briefed {_hms(time.time())}")
+    print(json.dumps({"briefed": True, "specialist": scope[6:], "purpose": key.split("~")[1], "token": tok,
+                      "send": f"Put the line `[brief {tok}]` first in the one message you now send to {scope[6:]}. "
+                              "This token works once; never send this specialist a second message about it."}))
+    return 0
+
+
+def accept_brief(me, tok):
+    """Specialist side: refuse anything that is not a fresh, unused token issued for me."""
+    me = canon_scope(f"brief-{me}").removeprefix("brief-")
+    import fcntl
+    tp = _tokens_path()
+    os.makedirs(os.path.dirname(tp), exist_ok=True)
+    with open(tp + ".lock", "a+") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        d = json.load(open(tp)) if os.path.exists(tp) else {}
+        t = d.get((tok or "").strip("[] ").removeprefix("brief ").strip())
+        mine = sorted((v for v in d.values() if v["spec"] == me), key=lambda v: v["at"])
+        last = f"already briefed at {_hms(mine[-1]['at'])}" if mine else "no brief was issued for you in this run"
+        if not t or t["spec"] != me:
+            why = last
+        elif t["accepted_at"]:
+            why = f"already briefed at {_hms(t['at'])} (this brief was taken at {_hms(t['accepted_at'])})"
+        else:
+            t["accepted_at"] = time.time()
+            json.dump(d, open(tp, "w"))
+            print(json.dumps({"accepted": True, "purpose": t["key"].split("~")[1], "briefed_at": _hms(t["at"])}))
+            return 0
+    with open(os.path.join(os.path.dirname(tp), "log.jsonl"), "a") as fh:
+        fh.write(json.dumps({"t": time.time(), "scope": f"accept-{me}", "key": tok, "by": me, "claimed": False}) + "\n")
+    print(json.dumps({"accepted": False, "error": why,
+                      "meaning": f"REFUSED: {why}. Do no work and send no reply; end this conversation now."}))
+    return 3
+
+
+def briefs_ledger():
+    tp = _tokens_path()
+    d = json.load(open(tp)) if os.path.exists(tp) else {}
+    out = {}
+    for v in sorted(d.values(), key=lambda v: v["at"]):
+        out.setdefault(v["spec"], []).append(f"{_hms(v['at'])} {v['key'].split('~')[1]} ({v['key'].split('~')[0]})"
+                                             + ("" if v["accepted_at"] else " not yet taken"))
+    return out
 
 
 def claim_cmd(argv, done=False):
@@ -2436,8 +2619,8 @@ def console_wakes(sf, f):
         "part1_decision": (p1_stuck,
                            "Part 1: post the cleanup [Decision] now",
                            f"Presenter console safety net: the Data Quality Bot reported '{str((dqh or {}).get('result') or '')[:200]}' 3+ minutes ago "
-                           f"and no cleanup [Decision] is in #demo-gd-data-steward yet. Brief Fix-it first if `{OPS} claim brief-gd-fixit-engineer` "
-                           f"says it is not done, then post the cleanup [Decision] with `{OPS} decision cleanup \"...\"` (name the Jira key). Then complete this task."),
+                           f"and no cleanup [Decision] is in #demo-gd-data-steward yet. Brief Fix-it first if `{OPS} brief gd-fixit-engineer --purpose fix` "
+                           f"gives a token (send its [brief <token>] line first; refused = already briefed), then post the cleanup [Decision] with `{OPS} decision cleanup \"...\"` (name the Jira key). Then complete this task."),
         "part2_plan": (p2_age is not None and p2_age > 180 and mlr["STATUS"] != "on_track" and not p2_briefed
                        and not get("ops_action_status")[0],
                        "Part 2 breach: run the goal plan now",
@@ -2500,7 +2683,7 @@ def console_wakes(sf, f):
                        f"(1) post the cleanup [Decision] to the Data Steward with `{OPS} decision cleanup \"<text>\"` per gd-goal-steward step 3a.2 "
                        f"(line count, paid $ and MLR before/after from Data Quality's report in run-findings or the Jira ticket; never run dq-incident again, it would open a second ticket); "
                        "posted:false means it is already up, which is fine. "
-                       f"(2) run `{OPS} claim brief-gd-fixit-engineer --key {jkey}`; only if it prints claimed: true, send gd-fixit-engineer ONE message: {jkey}, root cause (the vendor resend "
+                       f"(2) run `{OPS} brief gd-fixit-engineer --purpose fix`; only if it prints briefed: true, send gd-fixit-engineer ONE message, its [brief <token>] line first: {jkey}, root cause (the vendor resend "
                        f"of the Lakeside file got past intake: add a duplicate guard to intake), run `{OPS} fixit-pr {jkey}` to open the PR now; then append "
                        f"'Fix-it briefed {jkey}' to note run-findings. These need no approval: never end with 'say go' or a question. Then end the task.")})
         save_state("console_wakes.json", st)  # once per incident, even if a later trigger in this pass fails
@@ -2849,6 +3032,14 @@ if __name__ == "__main__":
         for x in steps:
             print(f"  {x['secs'] // 60:3d}m {x['secs'] % 60:02d}s  {'done' if x['done'] else 'RUNNING'}  {x['step']}{(': ' + x['label']) if x.get('label') else ''}")
         sys.exit(0)
+    if cmd == "brief":  # CoS: the only way to brief a specialist (Round C2)
+        a = sys.argv[2:]
+        pur = a[a.index("--purpose") + 1] if "--purpose" in a else "investigate"
+        sys.exit(brief(a[0], pur, "cos") if a else 2)
+    if cmd == "accept-brief":  # specialist: first command on every Chief of Staff message
+        sys.exit(accept_brief(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""))
+    if cmd == "code-lock":  # on | off | check: bots never edit this repo during a demo (Round C2)
+        sys.exit(code_lock(sys.argv[2] if len(sys.argv) > 2 else "check"))
     if cmd == "fixit-pr":
         k = sys.argv[2] if len(sys.argv) > 2 else ""
         if not re.fullmatch(r"COCD-\d+", k):  # 2026-12-20: `fixit-pr --help` opened PR #18 titled "(--help)"

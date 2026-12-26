@@ -20,6 +20,7 @@ Use for the Goal-Driven Actuary demo when asked to draft next month's review upd
    cd ~/Projects/goal-driven-actuary-demo && python3 goal_driven_demo/ops/demo_ops.py say C0CURBWSFQC - "[CoS] Draft for next month's review: ..."
    ```
    Escape `$` as `\$` inside double quotes.
+   **Checked in code (Round C2, 2026-12-26):** `say` holds a review or `[CoS] Simulated` post until the scorecard shows the final simulated close (up to ~2 min), re-reads live MLR and refuses the post unless its 'MLR is X%' figure is the live rolling MLR within 0.05 pt. On `posted: false`, do what the error says (re-read GD_SCORECARD_SNAPSHOT, fix the figure, or wait a minute) and run the same `say` again once; never quote MLR from earlier in the conversation.
 5. **Record the link**: build the permalink from the say output ts (`https://snowflake.slack.com/archives/C0CURBWSFQC/p<ts without dot>`), then
    ```
    python3 goal_driven_demo/ops/demo_ops.py console-fact review_draft "Next review update" <permalink>
