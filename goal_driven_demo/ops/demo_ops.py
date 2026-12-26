@@ -1493,7 +1493,7 @@ def decision(kind, text):
         if kind == "options":  # options only once Reserving has drafted them, and the post must recommend one (2026-12-23 run1: a reserve-rerun 'option' stalled the flow)
             ids = [r["OPTION_ID"] for r in sq(f"SELECT option_id FROM {CORE}.GD_OPTIONS")]
             if not ids:
-                print(json.dumps({"ok": False, "posted": False, "error": "no drafted options: ask gd-reserving to run CALL GD_SIM_DRAFT_OPTIONS() and report, then post"}))
+                print(json.dumps({"ok": False, "posted": False, "error": "no priced options yet: ask gd-reserving to build options from the drivers and commit them with demo_ops.py price-options, then post"}))
                 return 1
             if not any(re.search(rf"\b{i}\b", text) for i in ids):
                 print(json.dumps({"ok": False, "posted": False, "error": f"the options [Decision] must recommend one of the drafted options {sorted(ids)} by id (e.g. 'Recommend OPT-1')"}))
@@ -1651,7 +1651,7 @@ def monitor_setup():
     ramp = [cfg["realization_ramp_m1"], cfg["realization_ramp_m2"], cfg["realization_ramp_m3plus"]]
     pts = abs(float(o["MLR_IMPACT_PTS"]))
     sav = float(o["ANNUAL_SAVINGS_USD"]) / 1e6
-    text = (f"[CoS] The infusion site-of-care policy is live, and we are now tracking whether the *${sav:.0f}M a year* shows up.\n"
+    text = (f"[CoS] The {o['NAME'].lower()} policy is live, and we are now tracking whether the *${sav:.0f}M a year* shows up.\n"
             f"Each month-end close, Reserving checks real savings against plan: {int(ramp[0] * 100)}% in month 1, "
             f"{int(ramp[1] * 100)}% in month 2, {int(ramp[2] * 100)}% after that (about {pts:.1f} MLR points at full run-rate).\n"
             "If a month lands under 90% of plan, we flag it to the Chief Actuary the same day. MLR returns to the band as the savings come in.\n"
@@ -2128,6 +2128,70 @@ def run_progress():
     return 0
 
 
+# ---------- Round C (2026-12-26): specialists analyse, the code only computes from live data ----------
+DRIVER_DIMS = ("category", "subcategory", "provider_system")
+
+
+def driver_mix(dims, category=None, top=12):
+    """Trend's decomposition helper: the dimensions are Trend's choice. For each slice of GD_CLAIMS (live, post-cleanup) it
+    compares the latest 3 data months with the prior 3 trended at 5%/yr, grossed up to incurred with the category-month
+    (paid+IBNR)/paid factor, and splits the excess into utilization (visits per 1,000) and unit cost. Contributions are in
+    rolling-3m MLR points and $; the slices sum to the total excess. No driver is named here: it reads what the data says."""
+    dims = [x.strip().lower() for x in dims.split(",") if x.strip()]
+    if not dims or any(x not in DRIVER_DIMS for x in dims):
+        raise SystemExit(f"--dims: comma list from {DRIVER_DIMS}")
+    if category and not re.fullmatch(r"[A-Za-z_]+", category):
+        raise SystemExit("--category: a category name like OUTPATIENT")
+    g = ", ".join(f"c.{x}" for x in dims)
+    cat_f = f"AND c.category = '{category.upper()}'" if category else ""
+    rows = sq(f"""
+WITH x AS (SELECT data_month dm FROM {CORE}.GD_V_SIM_CONTEXT),
+f AS (SELECT p.category, p.month, (p.paid + p.ibnr) / NULLIF(p.paid, 0) gu FROM {CORE}.GD_V_PMPM_BY_CATEGORY p),
+mm AS (SELECT SUM(IFF(p.month > DATEADD(month,-3,x.dm), p.member_months, 0)) mm1, SUM(IFF(p.month <= DATEADD(month,-3,x.dm), p.member_months, 0)) mm0,
+              SUM(IFF(p.month > DATEADD(month,-3,x.dm), p.premium, 0)) prem1
+       FROM {CORE}.GD_SEED_PREMIUM p, x WHERE p.month BETWEEN DATEADD(month,-5,x.dm) AND x.dm),
+s AS (SELECT {g}, c.service_month > DATEADD(month,-3,x.dm) cur, COUNT(DISTINCT c.claim_id) visits, SUM(c.paid_amt * COALESCE(f.gu,1)) inc
+      FROM {CORE}.GD_CLAIMS c JOIN x ON c.service_month BETWEEN DATEADD(month,-5,x.dm) AND x.dm
+      LEFT JOIN f ON f.category = c.category AND f.month = c.service_month
+      WHERE 1=1 {cat_f} GROUP BY ALL),
+p AS (SELECT {", ".join(dims)}, SUM(IFF(cur, visits, 0)) v1, SUM(IFF(cur, 0, visits)) v0, SUM(IFF(cur, inc, 0)) i1, SUM(IFF(cur, 0, inc)) i0
+      FROM s GROUP BY ALL),
+d AS (SELECT p.*, mm.*, POWER(1.05, 0.25) tf,
+        DIV0(p.v1, mm.mm1) * 1000 u1, DIV0(p.v0, mm.mm0) * 1000 u0, DIV0(p.i1, p.v1) c1, DIV0(p.i0, p.v0) c0 FROM p, mm)
+SELECT {", ".join(dims)}, ROUND(u0, 1) visits_per_1000_prior, ROUND(u1, 1) visits_per_1000_now, ROUND(c0) unit_cost_prior, ROUND(c1) unit_cost_now,
+  ROUND(i1) incurred_now_3m, ROUND(i1 - IFF(v0 = 0, 0, u0 / 1000 * mm1 * c0 * tf)) excess_usd,
+  ROUND(IFF(v0 = 0, i1, (u1 - u0) / 1000 * mm1 * c0 * tf)) utilization_usd, ROUND(IFF(v0 = 0, 0, u1 / 1000 * mm1 * (c1 - c0 * tf))) unit_cost_usd,
+  ROUND((i1 - IFF(v0 = 0, 0, u0 / 1000 * mm1 * c0 * tf)) / prem1 * 100, 2) mlr_pts,
+  IFF(v0 = 0, 'new slice: no prior-period baseline', '') note
+FROM d ORDER BY ABS(excess_usd) DESC""")
+    tot = sum(float(r["EXCESS_USD"] or 0) for r in rows)
+    pos = sum(float(r["EXCESS_USD"] or 0) for r in rows if float(r["EXCESS_USD"] or 0) > 0)
+    for r in rows:
+        r["SHARE_OF_POSITIVE_EXCESS"] = round(float(r["EXCESS_USD"] or 0) / pos, 3) if pos else None
+    print(json.dumps({"method": "latest 3 data months vs prior 3 trended at 5%/yr, incurred (paid grossed up by category-month IBNR factor); "
+                      "excess = utilization + unit cost; mlr_pts on the rolling-3m premium",
+                      "dims": dims, "category": category, "total_excess_usd": round(tot), "total_mlr_pts": round(sum(float(r["MLR_PTS"] or 0) for r in rows), 2),
+                      "slices": len(rows), "top": rows[:top]}, indent=1, default=str))
+    return 0
+
+
+def price_options(path, commit):
+    """Reserving's options, built from the drivers, priced by GD_SIM_PRICE_OPTIONS on the live data. With --commit the
+    procedure enforces the guardrails in code: nothing below the 85% floor is ever written, and one option must land
+    low-to-mid band (it becomes OPT-1, the recommendation)."""
+    opts = json.load(open(path))
+    if not isinstance(opts, list) or not 1 <= len(opts) <= 5:
+        raise SystemExit("the file must hold a JSON list of 1-5 options: {name, description, lever, category, subcategory?, provider?, reduction_pct}")
+    lit = json.dumps(opts).replace("\\", "\\\\").replace("'", "''")
+    r = sq(f"CALL {CORE}.GD_SIM_PRICE_OPTIONS(PARSE_JSON('{lit}'), {'TRUE' if commit else 'FALSE'})")
+    out = json.loads(list(r[0].values())[0])
+    def rnd(o):
+        return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in o.items()}
+    out = rnd(out); out["options"] = [rnd(o) for o in out.get("options") or []]
+    print(json.dumps(out, indent=1))
+    return 0 if (not commit or out.get("committed")) else 3
+
+
 # ---------- one wake per change, one brief per breach (2026-12-24) ----------
 # Several paths wake the Chief of Staff for the same scorecard change (the heartbeat routine, the goal checks it starts,
 # the capped-mode task, console nets) and they run in parallel, so each briefed the specialists again (night_a2: Trend
@@ -2228,6 +2292,23 @@ def claim_done(scope, key, result):
     tmp = p + ".tmp"
     json.dump(rec, open(tmp, "w")); os.replace(tmp, p)
     return rec
+
+
+def findings(who, wait_s=0):
+    """Round C: one specialist's stored result for this breach (what it passed to `claim-done handle-<who>`), so Reserving
+    builds its options from Trend's drivers without a second brief. --wait N polls up to N s (max 600) and then returns
+    whatever is there; null result = not ready (Reserving then runs driver-mix itself)."""
+    scope = canon_scope(f"handle-{who}")
+    key = _default_key(scope)
+    t0 = time.time()
+    while True:
+        r = claim_peek(scope, key) or {}
+        if r.get("result") or time.time() - t0 >= min(int(wait_s), 600):
+            break
+        time.sleep(10)
+    print(json.dumps({"who": scope.removeprefix("handle-"), "breach": key, "ready": bool(r.get("result")),
+                      "result": r.get("result"), "waited_s": int(time.time() - t0)}, default=str))
+    return 0
 
 
 def claim_cmd(argv, done=False):
@@ -2376,7 +2457,7 @@ def console_wakes(sf, f):
                         f"Plan Operations shows action {acts.get('action_id')} (OPT-1) ACCEPTED by the UM Director. Now, in order: "
                         f"1. `bash ~/Projects/goal-driven-actuary-demo/ops_v11/tests/cos_ops.sh activate {acts.get('action_id')}` (activate_policy via MCP; "
                         "it is refused unless ACCEPTED). 2. Reply in the options [Decision] thread in #demo-gd-chief-actuary: "
-                        "'[CoS] Approved and done: the UM Director accepted the infusion site-of-care policy, and it is now live in Plan Operations. "
+                        "'[CoS] Approved and done: the UM Director accepted the <approved option name, from GD_OPTIONS> policy, and it is now live in Plan Operations. "
                         "It takes effect from the next month-end close. Details in thread. \u2014 Chief of Staff' (put the policy id in a thread reply, not the post). "
                         "Then end your turn: do NOT wait for the mirror and do NOT run monitor-setup; savings monitoring starts automatically once the policy shows ACTIVE. "
                         "Never call GD_SIM_APPLY_OPTION. Use demo_ops.py say for Slack if this turn has no Slack tool."),
@@ -2385,7 +2466,7 @@ def console_wakes(sf, f):
                    "Part 2 is met (UM policy active and monitored). Draft the update for next month's Chief Actuary review and post it in "
                    f"#demo-gd-chief-of-staff (C0CURBWSFQC) with `{OPS} say C0CURBWSFQC - \"[CoS] Draft for next month's review: ...\"`. Cover: "
                    "Part 1 (duplicate resend, MLR breach and recovery, Jira + PR), Part 2 (Feb close OP infusion trend, OPT-1 approved by the "
-                   "Chief Actuary, UM Director accepted, policy active, OPT-4 refused below the 85% floor), what is being watched "
+                   "Chief Actuary, UM Director accepted, policy active, any lever ruled out below the 85% floor), what is being watched "
                    "(realized savings vs the 40/75/90 ramp, MLR back in band expected as savings realize) and asks for the leaders. Read numbers from "
                    "GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT, GD_OPTIONS and GD_V_REALIZATION_MONITOR (snow sql -c hcls_demo). Then record the link: "
                    f"`{OPS} console-fact review_draft \"Next review update\" <permalink>` (get it with Slack chat.getPermalink or from the say output ts). "
@@ -2810,6 +2891,19 @@ if __name__ == "__main__":
         sys.exit(console_fact(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None))
     if cmd == "monitor-setup":
         sys.exit(monitor_setup())
+    if cmd == "driver-mix":  # Round C: Trend picks the dims; usage: driver-mix --dims provider_system,subcategory [--category OUTPATIENT] [--top N]
+        a = sys.argv[2:]
+        opt = lambda k, dflt=None: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else dflt
+        sys.exit(driver_mix(opt("--dims", ""), opt("--category"), int(opt("--top", 12))))
+    if cmd == "findings":  # Round C: findings <specialist> [--wait N]
+        a = sys.argv[2:]
+        if not a:
+            raise SystemExit("usage: demo_ops.py findings <gd-trend-analyst|...> [--wait N]")
+        sys.exit(findings(a[0], int(a[a.index("--wait") + 1]) if "--wait" in a else 0))
+    if cmd == "price-options":  # Round C: Reserving's option file; price-options <file.json> [--commit]
+        if len(sys.argv) < 3:
+            raise SystemExit("usage: demo_ops.py price-options <file.json> [--commit]")
+        sys.exit(price_options(sys.argv[2], "--commit" in sys.argv))
     if cmd == "decision":
         sys.exit(decision(sys.argv[2], " ".join(sys.argv[3:])))
     if cmd == "ack-option":

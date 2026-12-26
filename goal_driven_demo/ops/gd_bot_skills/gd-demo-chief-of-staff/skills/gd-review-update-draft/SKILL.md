@@ -13,8 +13,8 @@ Use for the Goal-Driven Actuary demo when asked to draft next month's review upd
    ```
    snow sql -c hcls_demo --format json -q "select option_id,status,effective_month,realized_mlr_impact_pts,annual_savings_demo_book_usd,landing_mlr_forward from GOAL_DRIVEN_DEMO.CORE.GD_OPTIONS; select * from GOAL_DRIVEN_DEMO.CORE.GD_V_REALIZATION_MONITOR; select * from GOAL_DRIVEN_DEMO.CORE.GD_SCORECARD_SNAPSHOT"
    ```
-2. **Compare the brief against the data.** The task brief often asserts Part 2 is done (OPT-1 approved, policy active, OPT-4 refused). Check: OPT-1 status/effective_month, whether the realization monitor has rows, current MLR vs the 86-87% band, OPT statuses. If the data disagrees, do not state the brief's claims as fact — the post goes to leaders.
-3. **If they disagree:** write the post from what the data shows (e.g. "Part 2 pending: OPT-1 still draft — asks: Chief Actuary approve, UM Director confirm go-live"; "OPT-4 ruled out, lands below 85% floor"). Mention Part 1 items (Jira/PR) only as given. When the user says "carry on", post this honest version rather than blocking again.
+2. **Compare the brief against the data.** The task brief often asserts Part 2 is done (OPT-1 approved, policy active, a lever ruled out below the floor). Check: OPT-1 status/effective_month, whether the realization monitor has rows, current MLR vs the 86-87% band, OPT statuses. If the data disagrees, do not state the brief's claims as fact — the post goes to leaders.
+3. **If they disagree:** write the post from what the data shows (e.g. "Part 2 pending: OPT-1 still draft — asks: Chief Actuary approve, UM Director confirm go-live"; "<lever> ruled out, would land below the 85% floor"). Mention Part 1 items (Jira/PR) only as given. When the user says "carry on", post this honest version rather than blocking again.
 4. **Post** (under 180 words, follow gd-goal-steward references/slack-style.md: business point first, $ and MLR points, no tables/views/batch IDs/SQL):
    ```
    cd ~/Projects/goal-driven-actuary-demo && python3 goal_driven_demo/ops/demo_ops.py say C0CURBWSFQC - "[CoS] Draft for next month's review: ..."
@@ -37,4 +37,4 @@ When the presenter fast-forwards closes, do not repost; reply in the thread of t
 4. Mark the task done. Tell the user if the parent post is now stale (e.g. still says OPT-1 awaiting approval); don't edit it unless asked.
 
 ## Cover in the post
-Headline MLR and driver (OP cost PMPM vs priced), Part 1 (duplicate resend, breach and recovery, Jira + PR), Part 2 status (OPT-1, UM Director, policy, OPT-4 vs floor), what's watched (realized savings vs 40/75/90 ramp, MLR return to band), asks for leaders.
+Headline MLR and driver (OP cost PMPM vs priced), Part 1 (duplicate resend, breach and recovery, Jira + PR), Part 2 status (OPT-1, UM Director, policy, anything ruled out vs floor), what's watched (realized savings vs 40/75/90 ramp, MLR return to band), asks for leaders.

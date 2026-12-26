@@ -297,6 +297,19 @@ try:
         t = wait_ui(pg, "ca ask", "document.querySelector('#f-spike li.wait')!==null", 1800)
         rec("app shows: options priced, waiting on the Chief Actuary", t is not None, f"{t}s")
         pg.screenshot(path=f"{OUT}/x5_waiting_ca_option.png")
+        # Round C (2026-12-26): the options are Reserving's own, built from the drivers. Snapshot them while the data month
+        # is still the one they were priced on, and re-price each slice independently from the live claims.
+        OPTS_AT_DECISION = d.sq(f"SELECT option_id, name, mlr_impact_pts, landing_mlr_forward, basis_mlr_forward, annual_savings_usd, below_floor_flag, "
+                                f"slice_category, slice_subcategory, slice_provider, reduction_pct FROM {d.CORE}.GD_OPTIONS ORDER BY option_id")
+        try:
+            rp = json.loads(list(d.sq("CALL " + d.CORE + ".GD_SIM_PRICE_OPTIONS(PARSE_JSON('" + json.dumps([
+                {"name": o["OPTION_ID"], "category": o["SLICE_CATEGORY"], "subcategory": o["SLICE_SUBCATEGORY"], "provider": o["SLICE_PROVIDER"],
+                 "reduction_pct": float(o["REDUCTION_PCT"])} for o in OPTS_AT_DECISION]).replace("'", "''") + "'), FALSE)")[0].values())[0])
+            REPRICED = {x["name"]: x for x in rp["options"]}
+            WB_FWD = float(d.sq(f"SELECT forward FROM {d.CORE}.GD_V_BID_WORKBOOK WHERE line_no = 9")[0]["FORWARD"])
+        except Exception as e:  # noqa: BLE001
+            REPRICED, WB_FWD = {}, None
+            print("re-price failed:", e, flush=True)
         rec("status bar: waiting on the Chief Actuary (options)", "Waiting on the Chief Actuary" in pg.text_content("#now"), pg.text_content("#now"))
         reply_all("[Decision]", "approve OPT-1", done, must=d.DECISION_KINDS["options"])
         t = wait_ui(pg, "Chief Actuary (options) approval shown", "[...document.querySelectorAll('#f-spike li')][3].className.includes('done')", 120, 1)
@@ -398,6 +411,31 @@ if not stopped:
                 wrong.append(f"band claim at {datetime.fromtimestamp(t):%H:%M:%S}: {txt[:90]!r}")
     rec("CoS MLR figures and band claims match the live scorecard (0.05 pt)", not wrong and len(MLR_SAMPLES) > 10,
         (", ".join(wrong) or f"{n_fig} MLR figures checked against {len(MLR_SAMPLES)} samples"), final=True)
+    # Round C outcomes: every proposed option carries a computed MLR impact, none breaches the 85% floor, the figures are
+    # consistent with the data (independent re-price of each slice, landing = basis + impact, $ = pts x $50M, basis = the
+    # bid workbook's forward MLR), the [Decision] shows an MLR figure for every option, and the set is not the old canned list.
+    OPTS = globals().get("OPTS_AT_DECISION") or []
+    rec("options: every proposed option has a computed MLR impact and landing MLR", bool(OPTS) and all(o["MLR_IMPACT_PTS"] is not None and o["LANDING_MLR_FORWARD"] is not None for o in OPTS),
+        "; ".join(f"{o['OPTION_ID']} {o['NAME']}: {o['MLR_IMPACT_PTS']} pts -> {o['LANDING_MLR_FORWARD']}%" for o in OPTS) or "none", final=True)
+    rec("options: none breaches the 85% floor (stored or flagged)", bool(OPTS) and all(float(o["LANDING_MLR_FORWARD"]) >= 85 and not o["BELOW_FLOOR_FLAG"] for o in OPTS),
+        ", ".join(f"{o['OPTION_ID']} {o['LANDING_MLR_FORWARD']}" for o in OPTS), final=True)
+    rp_ = globals().get("REPRICED") or {}
+    incons = [o["OPTION_ID"] for o in OPTS if o["OPTION_ID"] not in rp_ or abs(float(rp_[o["OPTION_ID"]]["mlr_impact_pts"]) - float(o["MLR_IMPACT_PTS"])) > 0.05
+              or abs(float(o["BASIS_MLR_FORWARD"]) + float(o["MLR_IMPACT_PTS"]) - float(o["LANDING_MLR_FORWARD"])) > 0.05
+              or abs(-float(o["MLR_IMPACT_PTS"]) * 50e6 - float(o["ANNUAL_SAVINGS_USD"])) > 0.6e6]
+    wbf = globals().get("WB_FWD")
+    basis_ok = bool(OPTS) and wbf is not None and all(abs(float(o["BASIS_MLR_FORWARD"]) - wbf) <= 0.1 for o in OPTS)
+    rec("options: MLR figures consistent with the data (re-price 0.05 pt, landing = basis + impact, $ = pts x $50M, basis = workbook forward 0.1 pt)",
+        bool(OPTS) and not incons and basis_ok, f"inconsistent: {incons or 'none'}; workbook forward {wbf}", final=True)
+    dec = next((m.get("text") or "" for m in top if m.get("_ch") == d.CA_CH and any(w in m["text"].lower() for w in d.DECISION_KINDS["options"])), "")
+    def shows_mlr(oid):
+        return any(_re.search(r"-?\d+(?:\.\d+)?\s?(?:MLR\s)?(?:pts?|points?|%)", seg, _re.I) for seg in _re.split(r"\n|(?<=[.;])\s", dec) if _re.search(rf"\b{oid}\b", seg))
+    missing = [o["OPTION_ID"] for o in OPTS if not shows_mlr(o["OPTION_ID"])]
+    rec("options [Decision]: every proposed option is shown with its MLR impact", bool(dec) and not missing, f"missing: {missing or 'none'}", final=True)
+    canned = {"site-of-care steering for infusion", "contract repricing at lakeside", "prior-auth for high-cost imaging", "narrow network: exclude lakeside op"}
+    rec("options are Reserving's own (not the retired canned list)", bool(OPTS) and {o["NAME"].strip().lower() for o in OPTS} != canned
+        and not d.sq(f"SELECT 1 FROM {d.CORE}.GD_AUDIT_LOG WHERE action = 'DRAFT_OPTIONS' AND detail LIKE '%options drafted at%' AND ts >= TO_TIMESTAMP_NTZ({int(T0)}) LIMIT 1"),
+        ", ".join(o["NAME"] for o in OPTS), final=True)
     runs = d.gh_json("run", "list", "-R", d.GH_REPO, "--workflow", "fixit_open_pr.yml", "-L", "5", "--json", "conclusion,createdAt")
     mine = [r for r in runs if r["createdAt"] >= datetime.fromtimestamp(T0, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")]
     rec("GitHub: one green Fix-it run, no red X", len(mine) >= 1 and all(r["conclusion"] == "success" for r in mine), str([r["conclusion"] for r in mine]), final=True)

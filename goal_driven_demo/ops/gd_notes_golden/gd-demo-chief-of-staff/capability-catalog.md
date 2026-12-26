@@ -22,17 +22,17 @@ You decide whom to involve and in what order from this catalog plus the live fac
 - Not for: removing the bad rows (that is the approved cleanup), pricing, real cost trends, a second PR.
 
 ## gd-reserving (Reserving)
-- Can: compute IBNR and rolling MLR; price options straight from the data (`CALL GOAL_DRIVEN_DEMO.CORE.GD_SIM_DRAFT_OPTIONS()`: writes only the GD_OPTIONS draft table, no approval needed) with the 85% floor check; draft the actuary's memo.
-- Needs: the breach month. Do not tell it which or how many options to draft.
-- Returns: the priced options (MLR pts, $, landing MLR, floor pass/fail; e.g. OPT-1 lands 86.50, OPT-4 84.70 is blocked).
+- Can: compute IBNR and rolling MLR; design options from Trend's drivers and the data and price each one's MLR effect (`demo_ops.py price-options`: writes only the GD_OPTIONS draft table, no approval needed; the 85% floor is enforced in code); draft the actuary's memo.
+- Needs: the breach month. It reads Trend's stored drivers itself (brief Trend in the same turn). Do not tell it which or how many options to draft.
+- Returns: its priced options, OPT-1 = its recommendation (MLR pts, $, landing MLR, floor check, any lever ruled out below 85%). Read the figures from its DM; they differ run to run.
 - Use when: MLR is out of band on data you trust (clean, or still out of band after the cleanup). Its options gate the options [Decision].
 - Not for: data checks or anything while the data is untrusted.
 
 ## gd-trend-analyst (Trend)
-- Can: find what drives the cost trend vs priced (e.g. site-of-care / infusion) from the data.
+- Can: find and quantify, from live data, which cost drivers (service line, provider, utilization vs unit cost) explain the MLR movement.
 - Needs: the breach month and band.
-- Returns: the driver, with evidence, to you (not to Reserving).
-- Use when: a real cost breach needs explaining for the options [Decision]; it does not gate the [Decision] (post its driver as a `[CoS]` thread reply if it arrives later).
+- Returns: the drivers with $ and MLR points, to you; it stores them for Reserving (no relay needed).
+- Use when: a real cost breach needs explaining; brief it together with Reserving (Reserving builds its options from Trend's drivers). Its driver can follow as a `[CoS]` thread reply if it arrives after the [Decision].
 - Not for: data-quality questions or drafting options.
 
 ## gd-finops (FinOps)

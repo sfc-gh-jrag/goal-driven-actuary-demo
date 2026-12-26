@@ -11,7 +11,7 @@ Use when a task says Plan Operations shows action RA-<date>-OPT-n ACCEPTED by th
 1. Read the approvals-watch memory note to get the open options [Decision] post ts in the Chief Actuary channel (#demo-gd-chief-actuary, C0CUPHCPC0H).
 2. Activate: `bash ~/Projects/goal-driven-actuary-demo/ops_v11/tests/cos_ops.sh activate RA-<date>-OPT-n`. It is refused unless the action is ACCEPTED, so a refusal means stop and report, not retry. Output includes the policy id (UMP-...).
 3. Reply in the options [Decision] thread (not a new post) using `cd ~/Projects/goal-driven-actuary-demo/goal_driven_demo/ops && python3 demo_ops.py say <channel_id> <thread_ts> "<text>"` if no Slack tool is available:
-   `[CoS] Approved and done: the UM Director accepted the infusion site-of-care policy, and it is now live in Plan Operations. It takes effect from the next month-end close. Details in thread. — Chief of Staff`
+   `[CoS] Approved and done: the UM Director accepted the <approved option's name from GD_OPTIONS, lower case> policy, and it is now live in Plan Operations. It takes effect from the next month-end close. Details in thread. — Chief of Staff`
 4. Put the policy id in a second thread reply, never in the main message (Slack style: no ids, SQL or JSON in the post body).
 5. Mark the task done via snowbots_task_manage and end the turn.
 

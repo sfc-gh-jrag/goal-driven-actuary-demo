@@ -31,9 +31,9 @@ Guidance, not a script. Pick the playbook whose trigger matches the live facts (
 ## P3. Real cost breach on trusted data
 - Trigger: MLR out of band and the data is confirmed clean (or still out of band after an approved cleanup).
 - Goal: a priced, floor-safe option the Chief Actuary can approve.
-- Recommended order and why: brief Reserving now (it drafts the options with `GD_SIM_DRAFT_OPTIONS()`, no approval needed) and Trend if not already briefed (the driver for the [Decision] text), together in the turn the data is confirmed clean. FinOps only if the plan involves a rerun worth costing. Post the options [Decision] as soon as Reserving's priced options and floor check are in; Trend's driver and FinOps' cost follow as `[CoS]` thread replies.
+- Recommended order and why: brief Trend (it finds and quantifies the drivers) and Reserving (it builds and prices options from Trend's stored drivers, no approval needed) together in the turn the data is confirmed clean; do not relay Trend's result to Reserving. FinOps only if the plan involves a rerun worth costing. Post the options [Decision] as soon as Reserving's priced options and floor check are in; Trend's driver and FinOps' cost follow as `[CoS]` thread replies.
 - Decision points: an option below 85% is refused and named with its reason; a leader pushing it -> refuse and propose a warning buffer.
-- Done: one options [Decision] with the recommended option, landing MLR, $ on the $5B book and the refused option; after approval `cos_ops.sh recommend`, then activate on the UM accept.
+- Done: one options [Decision] listing every option Reserving priced, each with its MLR points and landing MLR, the recommended OPT-1, $ on the $5B book and any lever ruled out below the floor; after approval `cos_ops.sh recommend`, then activate on the UM accept.
 - Pitfalls: telling Reserving which options to draft; holding the draft for an approval; a second Reserving brief from the conversation that handles Trend's reply (ra2).
 
 ## P4. Recovery (MLR back in band)
