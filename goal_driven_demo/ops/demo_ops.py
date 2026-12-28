@@ -1258,6 +1258,7 @@ def dq_incident():
     found = jira_issues(f'project = COCD AND labels = "gd-demo" AND summary ~ "{DUP_BATCH}" AND statusCategory != Done')
     if found:
         k = found[0]["key"]
+        push_jira_fact(k, found[0]["fields"]["status"]["name"])
         print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": True, "dup_lines": int(e["DUP_LINES"]), **after}))
         return 0
     desc = (f"**Synthetic demo data.** Opened by GD_Data_Quality_Lineage.\n\n"
@@ -1276,6 +1277,7 @@ def dq_incident():
                                  "description": desc, "contentFormat": "markdown",
                                  "additional_fields": {"parent": {"key": "COCD-8"}, "labels": ["gd-demo", "gd-data-incident"]}})
     k = r["key"]
+    push_jira_fact(k, "To Do")
     print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": False, "dup_lines": int(e["DUP_LINES"]),
                       "original_batch": e["ORIGINAL_BATCH"], "op_pmpm_now": sc[2][0], **after}))
     return 0
@@ -1289,6 +1291,16 @@ def push_dq_finding(e):
                                                      "paid": int(e["DUP_PAID"]), "at": int(time.time())}), None)})
     except Exception as x:  # noqa: BLE001
         print(time.strftime("%H:%M:%S"), "push fact dq_finding:", str(x)[:200], file=sys.stderr, flush=True)
+
+
+def push_jira_fact(key, status):
+    """The console shows the data incident the moment Data Quality files, reuses or resolves it (2026-12-28: COCD-136 was raised but
+    the console's jira_link search kept failing on the Atlassian MCP, 'not permitted' / 'could not verify access', so the jira fact
+    stayed empty). jira_link stays as the backup. Best effort: filing never fails on the console write."""
+    try:
+        set_facts(_Sf(), {"jira": (f"{key} {status}", JIRA_BROWSE + key)})
+    except Exception as x:  # noqa: BLE001
+        print(time.strftime("%H:%M:%S"), "push fact jira:", str(x)[:200], file=sys.stderr, flush=True)
 
 
 def remediate(key, approval="Claims Data Steward approved the [Decision] in #demo-gd-data-steward"):
@@ -1310,6 +1322,7 @@ def remediate(key, approval="Claims Data Steward approved the [Decision] in #dem
     done = next((t for t in tr if t["to"]["statusCategory"]["key"] == "done"), None)
     if done:
         jira("transitionJiraIssue", {"issueIdOrKey": key, "transition": {"id": done["id"]}})
+        push_jira_fact(key, done["to"]["name"])
     print(json.dumps({**r, "jira": key, "comment_id": c.get("id"), "resolved": bool(done)}, default=str))
     return 0
 
