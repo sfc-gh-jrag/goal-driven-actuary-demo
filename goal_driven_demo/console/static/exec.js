@@ -458,7 +458,7 @@
     if (!nb.hidden) nb.innerHTML = botsNow.sort((a, b) => a.since - b.since).slice(0, 3).map(x => `<span><b>${esc(x.name.replace(/ Bot$/, ""))}</b> ${esc(x.topic)} · ${tmFmt(Date.now() - x.since * 1000)}</span>`).join("");
     const fa = S.agent.facts_age_s;
     // only speak up when something is really behind (Jeevan 2026-12-24: no routine "live · updated 19s ago" on screen)
-    nf.hidden = fa == null || !S.agent.alive || resetting() || !S.agent.facts_stale || fa < 60;
+    nf.hidden = true;   // never shown on screen (Jeevan 2026-12-27: remove "bot activity last checked ..."); real outages still show via net_down / "Demo offline"
     nf.className = "now-fresh" + (S.agent.facts_stale ? " stale" : "");
     // say WHAT is behind and why it matters, not just "Stale" (2026-12-24: confusing right after a reset)
     const SRC = {slack_links: "Slack", bots_now: "bot activity", bots_busy: "bot activity", handoffs: "bot hand-offs"};
