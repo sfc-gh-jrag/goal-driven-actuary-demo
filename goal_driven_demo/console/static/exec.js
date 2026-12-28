@@ -233,7 +233,7 @@
   function tmTrack(ol, items, firstOpen) {
     tmLoad(); let dirty = false, ended = false;
     items.forEach((it, i) => {
-      const k = (ol.id || "f") + " · " + (i + 1) + " · " + it.w, lb = it.t.replace(/ · \d.*$/, "");  // stable key: a label change (Jira key, MLR) must not start a new, never-ending entry (2026-12-24)
+      const k = (ol.id || "f") + " · " + (i + 1) + " · " + (it.tk || it.w), lb = it.t.replace(/ · \d.*$/, "");  // stable key: a label change (Jira key, MLR) must not start a new, never-ending entry (2026-12-24)
       let v = TM.steps[k];
       // Right after a reset the screen can still show the last run as done for a moment: a step that goes back to
       // not-done was never really done in this run, so drop that entry and time it again (2026-12-24: every step read 0 s)
@@ -408,7 +408,7 @@
       {k: "human", w: "Data Steward", h: ["ok", "ds", "cos"], ask: ["ask", "cos", "ds"], t: "Approves the cleanup" + (okAt("approved_cleanup") ? " · " + okAt("approved_cleanup") : ""),
        d: apClean ? "Approved in Slack. Only now does anything change." : dqDec ? "The Chief of Staff Bot asked in Slack; nothing changes until the Data Steward replies." : "The Chief of Staff Bot has the finding and is writing the request…",
        done: apClean, active: dqDec, human: true, link: ["Data Steward's approval · Slack", url("approved_cleanup") || url("slack_dq_decision")]},
-      {k: "bot", w: "Data Quality Bot", t: cleaned ? `Cleaned the data: MLR ${mlr != null ? "back to " + (+mlr).toFixed(1) + "%, " : ""}in band` : "Cleans the data (only the copies)",
+      {k: "bot", w: "Data Quality Bot", t: "Cleans the data" + (cleaned ? `: MLR ${mlr != null ? "back to " + (+mlr).toFixed(1) + "%, " : ""}in band` : " (only the copies)"),
        h: [...hopsOf(cleanH.filter(x => x.from === "cos")), ...(tRem || cleanH.length || liveTo("dq", tClean) ? [["act", "dq", "snow"]] : []), ...hopsOf(cleanH.filter(x => x.from === "dq"))],
        d: cleaned ? "No pricing action needed." : tRem || cleanH.length ? "Quarantining the duplicate lines and rerunning the close in Snowflake…" : "The Chief of Staff Bot is passing the approval to the Data Quality Bot…",
        done: cleaned, active: apClean},
@@ -466,7 +466,7 @@
          : briefDq2 ? "The Data Quality Bot is checking the February claims in Snowflake. Nobody prices options before it answers."
          : alerted2 ? "Got the goal alert. It is deciding the next step…" : "MLR is out of the band. The goal watch on Snowflake is alerting the Chief of Staff Bot…",
        done: dqClean, active: febDone && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
-      {k: "bot", w: pricBots.length ? names(pricBots) : "Specialist Bots", t: priced ? `Priced ${S.options.length} option${S.options.length === 1 ? "" : "s"} in MLR points and dollars` : "Find the drivers, build and price options",
+      {k: "bot", tk: "Specialist Bots", w: pricBots.length ? names(pricBots) : "Specialist Bots", t: priced ? `Priced ${S.options.length} option${S.options.length === 1 ? "" : "s"} in MLR points and dollars` : "Find the drivers, build and price options",
        // each hop when its real message lands; a bot's Snowflake work while it is briefed and has not reported back
        h: [...hopsOf(pricH.filter(x => x.from === "cos")), ...pricBots.filter(b => !replied(b) || (b === "res" && priced) || liveTo(b, tFeb)).map(b => ["act", b, "snow"]), ...hopsOf(pricH.filter(x => x.from !== "cos"))],
        d: priced ? `Best: ${opt1.NAME ? esc(opt1.NAME).toLowerCase() : S.options[0].NAME}${opt1.LANDING_MLR_FORWARD != null ? ", lands at " + (+opt1.LANDING_MLR_FORWARD).toFixed(1) + "%" : ""}${optFloor ? `. ${optFloor} would break the 85% floor, so ${optFloor === 1 ? "it is" : "they are"} refused` : ""}.`
