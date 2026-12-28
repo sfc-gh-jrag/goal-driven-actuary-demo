@@ -1550,6 +1550,20 @@ def decision_ask(kind, ch, text):
     return f"{who} {ask} \u2014 Chief of Staff"
 
 
+def options_block():
+    """One line per drafted option, straight from GD_OPTIONS: MLR points, landing MLR, dollars a year, and the 85% floor check."""
+    rows = sq(f"SELECT option_id, name, mlr_impact_pts, landing_mlr_forward, annual_savings_usd, below_floor_flag FROM {CORE}.GD_OPTIONS ORDER BY option_id")
+    out = ["*Every option, priced (from Snowflake):*"]
+    for r in rows:
+        nm = re.sub(r"\bOPT-\d+\b", "", str(r.get("NAME") or "")).strip()
+        imp, land, usd = r.get("MLR_IMPACT_PTS"), r.get("LANDING_MLR_FORWARD"), r.get("ANNUAL_SAVINGS_USD")
+        bits = [f"{float(imp):+.2f} MLR pts" if imp is not None else "MLR impact n/a",
+                f"lands at {float(land):.2f}%" if land is not None else "", f"${float(usd) / 1e6:,.1f}M/yr" if usd is not None else ""]
+        flag = " \u2014 refused: breaks the 85% floor" if str(r.get("BELOW_FLOOR_FLAG")).lower() in ("true", "1") else ""
+        out.append(f"\u2022 {r['OPTION_ID']} {nm}: " + ", ".join(b for b in bits if b) + flag)
+    return "\n".join(out)
+
+
 def decision(kind, text):
     """The ONLY way a [Decision] is posted (cleanup to #demo-gd-data-steward, options to #demo-gd-chief-actuary). One per kind per Day 0, under a file lock, so two
     Chief of Staff turns that start together cannot both post (Snowy 2026-12-19: two cleanup posts 30 s apart)."""
@@ -1590,6 +1604,8 @@ def decision(kind, text):
                     f"send gd-fixit-engineer ONE message starting with the [brief <token>] line it prints ({m.group(0)} + root cause), "
                     "then post this [Decision] again. The data fix and the code fix start together.")}))
                 return 1
+        if kind == "options":  # every option, priced, from the table itself: never only the bot's pick (uilive_r1d 2026-12-28: only OPT-1 listed)
+            text = text.rstrip() + "\n" + options_block()
         if kind == "options" and "How MLR is measured" not in text:  # the Chief Actuary always sees the governed calculation
             text = text.rstrip() + "\n" + mlr_definition_slack(mlr_definition_logged("options decision"))
         # one ask, at the end: drop the bot's own inline 'Reply approve or hold.' so the approver is asked once
