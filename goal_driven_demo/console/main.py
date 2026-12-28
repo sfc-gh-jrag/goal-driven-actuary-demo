@@ -203,7 +203,7 @@ def who_is_up(f, gates, pending, s0, p1, p2, close, remediated, accepted, ops_ac
     if not ops_action:
         if f.get("slack_options_decision"):
             return human("Chief Actuary", "approve OPT-1 (site-of-care steering)", "slack_options_decision")
-        return bots("Chief of Staff routed the spike to Trend and Reserving; they are pricing options")
+        return bots("Chief of Staff is working the spike with the Specialist Bots (data check first, then pricing)")
     if not accepted:
         return human("UM Director", "accept the policy in the UM application", "plan_ops_url", "UM application")
     if not done(p2, "monitoring"):

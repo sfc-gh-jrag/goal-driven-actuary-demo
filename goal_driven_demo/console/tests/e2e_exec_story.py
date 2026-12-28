@@ -194,6 +194,24 @@ def wait_ui(pg, label, js, timeout, every=5):
     return None
 
 
+UIL = os.path.join(OUT, "uilive")
+os.makedirs(UIL, exist_ok=True)
+NOWJS = "(document.querySelector('#now').textContent||'')"
+
+
+def moment(pg, name, now_has, later=(), timeout=600):
+    """Screenshot a live moment the first time the status bar shows it; give up (no failure) once the story is past it."""
+    t = time.time()
+    while time.time() - t < timeout:
+        txt = pg.evaluate(NOWJS)
+        if now_has in txt:
+            pg.screenshot(path=f"{UIL}/{name}.png"); print(f"   moment {name}: {txt[:110]}", flush=True); return True
+        if any(x in txt for x in later):
+            print(f"   moment {name}: missed (now: {txt[:80]})", flush=True); return False
+        time.sleep(1)
+    return False
+
+
 stopped = False
 try:
     with sync_playwright() as p:
@@ -257,7 +275,7 @@ try:
         pg.click("#b-goal", timeout=420000); pg.wait_for_selector("#s-live.on"); pg.screenshot(path=f"{OUT}/x2_live.png")
 
         # App action 3: Scenario 1
-        rec("press Scenario 1", click(pg, "#b-live"), "")
+        T_RESEND = time.time(); rec("press Scenario 1", click(pg, "#b-live"), "")
         pg.wait_for_timeout(1500); pg.click("#steps button:nth-child(4)")
         t = wait_ui(pg, "breach", "document.querySelector('#k-dup').className.includes('bad')", 300)
         m = breach_shown(pg) if t is not None else None
@@ -265,9 +283,11 @@ try:
         wait_ui(pg, "today", "([...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||'').includes('outside the band')", 10, 1)  # same 2 s refresh as the tile (soak2 read it mid-refresh)
         today = pg.evaluate("[...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||''")
         rec("'Today' says outside the band during the breach (Scenario 1)", "outside the band" in today, today[:120])  # (2026-12-24: was only eyeballed)
+        moment(pg, "s3_1_alert_received", "got the goal alert", ("was asked", "finding", "Waiting on the Data Steward"))
+        moment(pg, "s3_2_dq_asked", "was asked", ("finding", "Waiting on the Data Steward"))
         t = wait_ui(pg, "dq ask", "document.querySelector('#f-dup li.wait')!==null", 1500)
         rec("app shows: waiting on the Data Steward (real request posted)", t is not None, f"{t}s")
-        pg.screenshot(path=f"{OUT}/x3_waiting_steward.png")
+        pg.screenshot(path=f"{OUT}/x3_waiting_steward.png"); pg.screenshot(path=f"{UIL}/s3_3_steward_waiting.png")
         rec("status bar: waiting on the Data Steward", "Waiting on the Data Steward" in pg.text_content("#now"), pg.text_content("#now"))
         reply_all("[Decision]", "approve", done, must=d.DECISION_KINDS["cleanup"])
         t = wait_ui(pg, "Data Steward approval shown", "[...document.querySelectorAll('#f-dup li')].find(l=>l.textContent.includes('Approves the cleanup')).className.includes('done')", 120, 1)
@@ -287,13 +307,16 @@ try:
         pg.screenshot(path=f"{OUT}/x4_part1_done.png")
 
         # App action 4: Scenario 2
-        pg.click("#steps button:nth-child(5)"); rec("press Scenario 2", click(pg, "#b-spike"), "")
+        pg.click("#steps button:nth-child(5)"); T_FEB = time.time(); rec("press Scenario 2", click(pg, "#b-spike"), "")
         t = wait_ui(pg, "spike", "document.querySelector('#k-spike').className.includes('bad')", 600)
         m = breach_shown(pg) if t is not None else None
         rec("app shows MLR out of band again (clean data)", m is not None, m or mlr(st(pg)))
         wait_ui(pg, "today", "([...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||'').includes('outside the band')", 10, 1)  # same 2 s refresh as the tile (soak2 read it mid-refresh)
         today = pg.evaluate("[...document.querySelectorAll('#f-live li')].map(l=>l.textContent).find(t=>t.includes('Today'))||''")
         rec("'Today' says outside the band during the breach (Scenario 2)", "outside the band" in today, today[:120])  # (2026-12-24: was only eyeballed)
+        moment(pg, "s4_1_alert_received", "got the goal alert", ("checking the February", "Reserving", "Waiting on the Chief Actuary"))
+        moment(pg, "s4_2_dq_asked", "checking the February", ("Reserving", "priced option", "Waiting on the Chief Actuary"))
+        moment(pg, "s4_3_reserving_pricing", "Reserving Bot", ("priced option", "Waiting on the Chief Actuary"), 1200)
         t = wait_ui(pg, "ca ask", "document.querySelector('#f-spike li.wait')!==null", 1800)
         rec("app shows: options priced, waiting on the Chief Actuary", t is not None, f"{t}s")
         pg.screenshot(path=f"{OUT}/x5_waiting_ca_option.png")
@@ -330,6 +353,8 @@ try:
         pg.screenshot(path=f"{OUT}/x6_part2_done.png")
         rec("status bar: back in the band, with MLR close by close", "Back in the band" in pg.text_content("#now") and "→" in pg.text_content("#now"), pg.text_content("#now"))
         rec("no app approve buttons exist", pg.evaluate("![...document.querySelectorAll('button')].some(b=>/approves?/i.test(b.textContent)&&b.offsetParent)"), "")
+        TRACE, NOWT = pg.evaluate("window.gdx.trace()"), pg.evaluate("window.gdx.now()")   # what the canvas and status bar really showed, when
+        json.dump({"trace": TRACE, "now": NOWT, "t_resend": T_RESEND, "t_feb": T_FEB}, open(f"{OUT}/ui_trace.json", "w"))
         br.close()
 except StopRun as e:
     stopped = True
@@ -371,6 +396,47 @@ if not stopped:
         db = sqlite3.connect(f"file:{os.path.expanduser(f'~/.snowflake/bots/bots/{b}/sessions.db')}?mode=ro", uri=True)
         return db.execute("SELECT COUNT(*) FROM sessions WHERE created_at > ? AND peer_source_bot_id = ?", (int(T0 * 1000), d.GOAL_BOT)).fetchone()[0]
     inv = {b: briefed(b) for b in ("gd-data-quality-lineage", "gd-fixit-engineer", "gd-reserving", "gd-trend-analyst", "gd-finops")}
+    # UI live truth (2026-12-27, Jeevan): nothing drawn or said before its fact, nothing stale after. Ground truth is
+    # independent of the console: each brief's creation time in the receiving bot's own session store, and DQ's finding.
+    def first_brief(b, lo, hi=9e12):
+        db = sqlite3.connect(f"file:{os.path.expanduser(f'~/.snowflake/bots/bots/{b}/sessions.db')}?mode=ro", uri=True)
+        r = db.execute("SELECT MIN(created_at) FROM sessions WHERE created_at > ? AND created_at < ? AND peer_source_bot_id = ?", (int(lo * 1000), int(hi * 1000), d.GOAL_BOT)).fetchone()[0]
+        return r / 1000 if r else None
+    TR, NW = globals().get("TRACE") or [], globals().get("NOWT") or []
+    tR, tF = globals().get("T_RESEND", T0), globals().get("T_FEB", 9e12)
+    tr = lambda sid: [x for x in TR if x["id"] == sid and x["t"] / 1000 >= (tF if sid == "f-spike" else tR) - 1]   # this run's states only
+    first = lambda rows, pred: next((x["t"] / 1000 for x in rows if pred(x)), None)
+    hop = lambda x, h: any(y.startswith(h) for y in x["hops"])
+    dq1, res2 = first_brief("gd-data-quality-lineage", tR, tF), first_brief("gd-reserving", tF)
+    early = []
+    a = first(tr("f-dup"), lambda x: hop(x, "brief:cos:dq"))
+    if a and (not dq1 or a < dq1 - 2): early.append(f"step 3 cos->dq hop at {a:.0f}, brief at {dq1}")
+    a = next((n for n in NW if n["t"] / 1000 >= tR and n["t"] / 1000 < (dq1 or 9e12) - 2 and (n["who"] == "Data Quality Bot" or "asking the Data Quality" in n["what"])), None)
+    if a: early.append(f"status bar before the DQ brief: {a['who']} {a['what'][:60]}")
+    a = first(tr("f-spike"), lambda x: hop(x, "brief:cos:res") or hop(x, "act:res:snow"))
+    if a and (not res2 or a < res2 - 2): early.append(f"step 4 Reserving hop at {a:.0f}, brief at {res2}")
+    lab = [x["items"][2][0] for x in tr("f-spike")]
+    if any("Reserving" in w for w in lab[:next((i for i, x in enumerate(tr("f-spike")) if res2 and x["t"] / 1000 >= res2 - 2), len(lab))]): early.append("step 4 label named Reserving before its brief")
+    if not inv.get("gd-finops") and any("FinOps" in w for w in lab): early.append("step 4 label names FinOps, which was not briefed")
+    if any("Best:" in x["items"][2][2] and not x["items"][2][1].startswith("Priced") for x in tr("f-spike")): early.append("'Best:' before options were priced")
+    if any("No answer yet" in json.dumps(x["items"]) for x in TR): early.append("'No answer yet' caption shown")
+    rec("UI live truth: no hop, label or status line before its fact (vs the bots' own session times)", bool(TR) and bool(NW) and dq1 and res2 and not early,
+        "; ".join(early) or f"{len(TR)} canvas states, {len(NW)} status lines; DQ brief {datetime.fromtimestamp(dq1 or 0):%H:%M:%S}, Reserving brief {datetime.fromtimestamp(res2 or 0):%H:%M:%S}", final=True)
+    dsw = [x for x in tr("f-dup") if x["items"][4][3] == "active"]   # the Data Steward step, while it waits
+    cur_ds = [x for x in dsw if x["cur"] == 4]
+    rec("UI live truth: the Data Steward wait is drawn (dashed cos->ds, Data Steward lit), then solid once approved",
+        bool(cur_ds) and all(hop(x, "ask:cos:ds:cur") and "ds" in x["on"] for x in cur_ds) and any(hop(x, "ask:cos:ds:done") for x in tr("f-dup")),
+        f"{len(cur_ds)} waiting states, {sum(hop(x, 'ask:cos:ds:cur') and 'ds' in x['on'] for x in cur_ds)} drawn live", final=True)
+    try:
+        fnd = json.loads((d.sq(f"SELECT value FROM {d.CONSOLE_FACTS} WHERE key = 'dq_finding'") or [{}])[0].get("VALUE") or "null")
+    except Exception:  # noqa: BLE001
+        fnd = None
+    stale = [x for x in tr("f-dup") if fnd and x["t"] / 1000 > fnd["at"] + 15 and "Checks the claims data" in x["items"][2][1]]
+    shown = any(fnd and f"{fnd['lines']:,} duplicate claim lines" in x["items"][2][1] for x in tr("f-dup"))
+    rec("UI live truth: the Data Quality step shows its real finding once reported, never stale", bool(fnd) and shown and not stale,
+        f"finding {fnd and fnd['lines']} lines {fnd and fnd['batch']}; shown {shown}; stale states {len(stale)}", final=True)
+    seen_res = any(hop(x, "act:res:snow:cur") and "res" in x["on"] for x in tr("f-spike"))
+    rec("UI live truth: Reserving is lit and its Snowflake work drawn while it prices", seen_res, f"{len(tr('f-spike'))} step-4 states", final=True)
     rec("right specialists involved: data check, code fix and option pricing", all(inv[b] for b in ("gd-data-quality-lineage", "gd-fixit-engineer", "gd-reserving")), str(inv), final=True)
     # Round B (2026-12-25): no duplicate brief to the same specialist within 60 s (ra2: Reserving twice, 29 s apart)
     dup60 = []

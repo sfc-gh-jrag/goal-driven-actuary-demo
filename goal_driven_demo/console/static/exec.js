@@ -155,12 +155,27 @@
     new ResizeObserver(() => { if (st._items) lanes(card, st._items, st._first); }).observe(st);
     return st;
   }
+  // What the canvas really drew, per screen, on every change (newest last, bounded): the E2E reads window.gdx.trace() to
+  // check that no hop, highlight or caption appeared before its fact (2026-12-27, Jeevan: show only what is happening).
+  const TRACE = [], NOWT = [];
+  function trace(card, items, firstOpen, svg, on) {
+    const ol = card.querySelector("ol"), id = ol ? ol.id : "?";
+    const hops = [...svg.matchAll(/<path class="le( cur)?" id="ln\d+-(\d+)-(\d+)-(\d+)"/g)].map(m => {
+      const it = items[+m[2]], list = h => !h || !h.length ? [] : Array.isArray(h[0]) ? h : [h];
+      const hs = it.human && it.ask ? (it.done ? [...list(it.ask), ...list(it.h)] : list(it.ask)) : list(it.h), h = hs[+m[3]] || [];
+      return [h[0], h[1], [h[2], ...(h[3] || [])][+m[4]], m[1] ? "cur" : "done"].join(":");
+    });
+    const row = {t: Date.now(), id, cur: firstOpen, hops, on: [...on].sort(), items: items.map(it => [it.w, it.t, it.d, it.done ? "done" : it.active ? "active" : ""])};
+    const last = TRACE.filter(x => x.id === id).pop();
+    if (last && JSON.stringify([last.hops, last.on, last.items, last.cur]) === JSON.stringify([row.hops, row.on, row.items, row.cur])) return;
+    TRACE.push(row); if (TRACE.length > 3000) TRACE.splice(0, TRACE.length - 3000);
+  }
   let _lanesN = 0;
   const lanesUid = card => card.dataset.lanesUid || (card.dataset.lanesUid = String(++_lanesN));
   function lanes(card, items, firstOpen) {
     const st = card.querySelector(".lanes") || lanesInit(card); st._items = items; st._first = firstOpen;
     const box = st.getBoundingClientRect(); if (!box.width) return;
-    const sig = [firstOpen, Math.round(box.width), Math.round(box.height), ...items.map(it => (it.done ? 1 : 0) + (it.active ? 2 : 0) + it.t + (it.link && it.link[1] || ""))].join("|");
+    const sig = [firstOpen, Math.round(box.width), Math.round(box.height), ...items.map(it => (it.done ? 1 : 0) + (it.active ? 2 : 0) + it.t + it.d + JSON.stringify([it.h, it.ask]) + (it.link && it.link[1] || ""))].join("|");   // hops and caption too: a new real hand-off must redraw at once
     if (st._sig === sig) return;   // redraw only when a step changes, so the moving dot never restarts
     st._sig = sig;
     const at = id => { const r = st.querySelector(`[data-id="${id}"]`).getBoundingClientRect(); return [r.left - box.left + r.width / 2, r.top - box.top + r.height / 2]; };
@@ -171,7 +186,9 @@
     };
     const used = new Set(), on = new Set(); let svg = "", self = false;
     items.forEach((it, i) => {
-      const cur = i === firstOpen && it.active;
+      // a parallel track (par) that is under way is drawn live too (2026-12-27: the Fix-it Bot and the code owner's wait
+      // ran with nothing on the canvas, because only the first open step was ever drawn)
+      const cur = (i === firstOpen || it.par) && it.active && !it.done;
       if (!(it.done || cur)) return;
       const list = h => !h || !h.length ? [] : Array.isArray(h[0]) ? h : [h];   // [] = no real hand-off yet, not one empty hop
       // a person's step: while waiting, the request; once done, the request and the answer
@@ -186,6 +203,7 @@
       }));
     });
     st.querySelector(".ledges").innerHTML = svg;
+    trace(card, items, firstOpen, svg, on);
     st.querySelectorAll(".ln").forEach(n => { n.classList.toggle("used", used.has(n.dataset.id)); n.classList.toggle("on", on.has(n.dataset.id)); });
     st.querySelector('.ln[data-id="cos"]').classList.toggle("self", self);   // working on its own: no bot, person or system involved
     const it = items[firstOpen], all = firstOpen < 0;
@@ -193,8 +211,11 @@
     const q = touchesSf && it._tm ? sfQueries(it._tm.s).find(x => !/fail|error/i.test(x.status || "")) || null : null;   // only a query from this step that succeeded (a bot's failed try is not evidence)
     const link = (it && it.link && it.link[1] ? `<a href="${it.link[1]}" target="_blank" rel="noopener">${it.link[0]} ↗</a>` : "")
       + (q ? `<a class="sfq" href="${q.url}" target="_blank" rel="noopener" title="${esc(q.sql)}">Query in Snowflake · ${sfLabel(q)} ↗</a>` : "");
+    // a parallel track under way is named too, so the caption covers everything that is really moving
+    const par = items.find((x, i) => x.par && x.active && !x.done && i !== firstOpen);
+    const parTxt = par ? `<span class="lmut"> · In parallel: <b>${par.human ? "waiting on " + par.w : par.w}</b> ${par.d || par.t}</span>` : "";
     card.querySelector(".lcap").innerHTML = all ? `<b>All steps done.</b>` : !it.active ? `<span class="lmut">Next:</span> <b>${it.w}</b> · ${it.t}`
-      : `<span class="lpill ${it.human ? "h" : it.k}">${it.human ? "Waiting on " + it.w : it.w}</span><b>${it.t}</b><span class="lmut">${it.d || ""}</span>${link}`;
+      : `<span class="lpill ${it.human ? "h" : it.k}">${it.human ? "Waiting on " + it.w : it.w}</span><b>${it.t}</b><span class="lmut">${it.d || ""}</span>${link}${parTxt}`;
   }
 
   // ---- per-step timer (Jeevan 2026-12-21: "where are we losing time"). A step starts when it becomes the current one
@@ -330,8 +351,10 @@
     // 2 · live
     flow($("#f-live"), [
       {k: "bot", w: "Chief of Staff Bot", t: "Logs the goal and starts watching", h: ["act", "cos", "snow"], d: "MLR is checked after every month-end close.", done: goalsLive, active: proposed},
-      {k: "bot", w: "Chief of Staff Bot", t: "Briefs the Specialist Bots", h: ["brief", "cos", "dq", ["trend", "res", "fin", "fix"]], d: "Each one knows its part: Data Quality, Trend, Reserving, FinOps and Fix-it.", done: goalsLive, active: proposed},
-      {k: "sys", w: "Today", t: `MLR is ${mlr != null ? (+mlr).toFixed(1) : "86.8"}%, ${mlr != null && (+mlr > 87 || +mlr < 86) ? "outside" : "inside"} the band`, h: ["event", "snow", "cos"], d: mlr != null && (+mlr > 87 || +mlr < 86) ? "Out of the 86–87% band: the goal watch alerts the Chief of Staff Bot (below)." : "Nothing to do. The Chief of Staff Bot stays quiet when nothing changes.", done: goalsLive, active: goalsLive},
+      // no brief is sent when the goal goes live: the Chief of Staff Bot briefs a specialist only when the goal needs it, so
+      // nothing is drawn here (2026-12-27: five brief lines were drawn that never happened)
+      {k: "bot", w: "Chief of Staff Bot", t: "Keeps the Specialist Bots on call", h: null, d: "Data Quality, Trend, Reserving, FinOps and Fix-it. It briefs one only when the goal needs it.", done: goalsLive, active: proposed},
+      {k: "sys", w: "Today", t: mlr == null ? "Reading today's MLR…" : `MLR is ${(+mlr).toFixed(1)}%, ${+mlr > 87 || +mlr < 86 ? "outside" : "inside"} the band`, h: mlr != null && (+mlr > 87 || +mlr < 86) ? ["event", "snow", "cos"] : ["act", "cos", "snow"], d: mlr == null ? "" : +mlr > 87 || +mlr < 86 ? "Out of the 86–87% band: the goal watch alerts the Chief of Staff Bot (below)." : "Nothing to do. The Chief of Staff Bot stays quiet when nothing changes.", done: goalsLive && mlr != null, active: goalsLive},
     ]);
     $$("#roster span").forEach(s => s.classList.toggle("on", goalsLive));
     mlrSet("live", mlr);
@@ -346,26 +369,51 @@
     const prOpen = has("pr"), merged = F("pr_merged").value === "true", deployed = F("guard_deployed").value === "true";
     const tRes = mark("FEED_RESEND"), tRem = mark("REMEDIATE_BATCH"), tFeb = mark("FEB_CLOSE"), tClean = apTs("approved_cleanup");
     const breach = mlr != null && +mlr > 87;               // the scorecard itself, not "the resend command finished"
-    const toDq = real(tRes, tClean || tRem || tFeb, ["cos", "dq"]);  // the Chief of Staff Bot and the Data Quality Bot, before the approval
+    const SPEC = ["dq", "trend", "res", "fin"], BN = {dq: "Data Quality", trend: "Trend", res: "Reserving", fin: "FinOps", fix: "Fix-it"};
+    const names = bs => bs.map(b => BN[b]).join(bs.length > 2 ? ", " : " + ").replace(/, ([^,]*)$/, " + $1") + (bs.length > 1 ? " Bots" : " Bot");
+    // the goal watch really woke the Chief of Staff Bot: a session the console agent opened for it after the event
+    const alertedAt = lo => lo ? HO.h.some(x => x.from === "agent" && x.to === "cos" && x.at >= lo) : false;
+    const toSp = real(tRes, tClean || tRem || tFeb, ["cos", ...SPEC]);   // the CoS and the specialists it briefed, before the approval
+    const toDq = toSp.filter(x => x.from === "dq" || x.to === "dq");
+    const briefDq = toDq.some(x => x.from === "cos"), alerted1 = alertedAt(tRes) || toSp.some(x => x.from === "cos");
     const cleanH = real(tClean, tFeb, ["cos", "dq"]);
     const fixH = HO.h.filter(x => x.from !== "agent" && x.at >= (tRes || 9e12) && x.at < (tFeb || 9e12) && (x.to === "fix" || x.from === "fix"));  // parallel track: from the resend
     const deploying = /^(in_progress|queued)/.test(F("deploy_run").value || "");
-    // the Fix-it Bot started by the agent's safety net (no brief from the Chief of Staff Bot in 4 min): active, but no brief line
+    // the Fix-it Bot really briefed (or started by the agent's safety net): a conversation for it since the resend
     const fixStarted = HO.h.some(x => x.to === "fix" && x.at >= (tRes || 9e12) && x.at < (tFeb || 9e12));
-    // headline follows what the Data Quality Bot actually found (nothing is claimed before it reports)
+    // what the Data Quality Bot really found: its duplicate check writes dq_finding the moment it runs (the Jira key comes with the jira fact)
+    let dqF = null; try { dqF = JSON.parse(F("dq_finding").value || "null"); } catch (e) {}
     const jkey = (F("jira").value || "").split(" ")[0];
-    $("#lede-dup").textContent = jira
-      ? `The Data Quality Bot found duplicate claim lines and logged ${jkey || "a data incident"}: a data problem, not cost. The Data Steward approves the cleanup and the code owner the fix, in parallel.`
+    const dqFound = !!dqF || jira, dqWhat = dqF ? `${(+dqF.lines).toLocaleString("en-US")} duplicate claim lines (vendor resend ${dqF.batch})` : "duplicate claim lines";
+    const others1 = [...new Set(toSp.filter(x => x.from === "cos" && x.to !== "dq").map(x => x.to))];
+    // headline follows what the Data Quality Bot actually found (nothing is claimed before it reports)
+    $("#lede-dup").textContent = dqFound
+      ? `The Data Quality Bot found ${dqWhat}${jkey ? " and logged " + jkey : ""}: a data problem, not cost. The Data Steward approves the cleanup and the code owner the fix, in parallel.`
       : "MLR jumps overnight. The Chief of Staff Bot doesn't guess: it asks the Data Quality Bot whether this is a data problem or real cost, then fixes it with people in the loop.";
     flow($("#f-dup"), [
       {k: "sys", w: "Event", t: "Vendor resends September's claims file", h: null, actor: "snow", d: "The same file lands twice. Nobody has looked at it yet.", done: resent, active: running("feed_resend")},
-      {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert: MLR left the band", h: [...(resent && breach ? [["event", "snow", "cos"]] : []), ...(toDq.some(x => x.from === "cos") ? hopsOf(toDq.filter(x => x.from === "cos").slice(0, 1)) : resent && breach ? [["brief", "cos", "dq"]] : [])], d: "The goal watch on Snowflake flags it. The Chief of Staff Bot runs no analysis itself: it asks the Data Quality Bot \u201cdata problem or real cost?\u201d before anyone prices anything.", done: toDq.some(x => x.from === "cos"), active: resent && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
-      {k: "bot", w: "Data Quality Bot", t: jira ? "Found duplicate claim lines and logged " + ((F("jira").value || "").split(" ")[0] || "a data incident") : "Checks the claims data: data problem or real cost?", h: [...(toDq.length ? [["act", "dq", "snow"]] : []), ...(jira ? [["act", "dq", "jira"]] : []), ...hopsOf(toDq.filter(x => x.from === "dq"))], d: jira ? "Recommends removing only the copies. The original file stays." : "No answer yet: it checks the new claims in Snowflake for duplicate loads, late or bad feeds before anyone acts.", done: jira && dqDec, active: toDq.some(x => x.from === "cos"), link: ["Data incident · Jira", url("jira")]},
-      {k: "bot", w: "Fix-it Bot", t: "In parallel: opens a code fix so it can't happen again", h: [...hopsOf(fixH.filter(x => x.to === "fix")), ...(prOpen || fixStarted ? [["act", "fix", "gh"]] : []), ...hopsOf(fixH.filter(x => x.from === "fix"))], d: "Starts as soon as the cause is known, alongside the cleanup approval: the data fix repairs today, the code fix stops it recurring.", done: prOpen, active: dqDec || fixStarted, par: true, link: ["The code change · GitHub", url("pr")]},
-      {k: "human", w: "Data Steward", h: ["ok", "ds", "cos"], ask: ["ask", "cos", "ds"], t: "Approves the cleanup" + (okAt("approved_cleanup") ? " · " + okAt("approved_cleanup") : ""), d: "The Chief of Staff Bot asked the Data Steward first; only then does anything change.", done: apClean, active: dqDec, human: true, link: ["Data Steward's approval · Slack", url("approved_cleanup") || url("slack_dq_decision")]},
-      {k: "bot", w: "Data Quality Bot", t: "Cleans the data; MLR is back in band", h: [...hopsOf(cleanH.filter(x => x.from === "cos")), ...(apClean || tRem || cleanH.length || liveTo("dq", tClean) ? [["act", "dq", "snow"]] : []), ...hopsOf(cleanH.filter(x => x.from === "dq"))], d: "No pricing action needed.", done: cleaned, active: apClean},
-      {k: "human", w: "Code owner", t: "Reviews and approves the code change", h: ["ok", "co", "gh"], ask: ["ask", "fix", "co"], d: "A person signs off on every change before it ships.", done: merged, active: prOpen, par: !cleaned, human: true, link: ["Code owner's review · GitHub", url("pr")]},
-      {k: "sys", w: "Release", t: "Ships the fix to production", h: ["act", "gh", "snow"], d: "The same file would now be rejected.", done: deployed, active: merged && (deploying || deployed), link: ["Release to production · CI/CD", url("deploy_run")]},
+      {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert: MLR left the band",
+       h: [...(alerted1 ? [["event", "snow", "cos"]] : []), ...hopsOf(toSp.filter(x => x.from === "cos"))],
+       d: !alerted1 ? "MLR is out of the band. The goal watch on Snowflake is alerting the Chief of Staff Bot…"
+         : !briefDq ? "Got the goal alert. It runs no analysis itself: it is deciding the next step…"
+         : `It asked the Data Quality Bot “data problem or real cost?” before anyone prices anything${others1.length ? ", and briefed the " + names(others1) : ""}.`,
+       done: briefDq || dqFound, active: resent && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
+      {k: "bot", w: "Data Quality Bot", t: dqFound ? "Found " + dqWhat + (jkey ? ", logged " + jkey : "") : "Checks the claims data: data problem or real cost?",
+       h: [...(briefDq ? [["act", "dq", "snow"]] : []), ...(dqFound ? [["act", "dq", "jira"]] : []), ...hopsOf(toDq.filter(x => x.from === "dq"))],
+       d: dqFound ? `A data problem, not cost: the same lines were already loaded${dqF ? " by " + dqF.original : ""}. Recommends removing only the copies; the original file stays.`
+         : "Checking the new claims in Snowflake for duplicate loads, late or bad feeds…",
+       done: dqFound || dqDec || cleaned, active: briefDq, link: ["Data incident · Jira", url("jira")]},
+      {k: "bot", w: "Fix-it Bot", t: "In parallel: opens a code fix so it can't happen again", h: [...hopsOf(fixH.filter(x => x.to === "fix")), ...(prOpen || fixStarted ? [["act", "fix", "gh"]] : []), ...hopsOf(fixH.filter(x => x.from === "fix"))],
+       d: prOpen ? "The code change is open for review." : "Briefed by the Chief of Staff Bot with the root cause: it is writing an intake guard and a test, alongside the cleanup approval.", done: prOpen, active: fixStarted || prOpen, par: true, link: ["The code change · GitHub", url("pr")]},
+      {k: "human", w: "Data Steward", h: ["ok", "ds", "cos"], ask: ["ask", "cos", "ds"], t: "Approves the cleanup" + (okAt("approved_cleanup") ? " · " + okAt("approved_cleanup") : ""),
+       d: apClean ? "Approved in Slack. Only now does anything change." : dqDec ? "The Chief of Staff Bot asked in Slack; nothing changes until the Data Steward replies." : "The Chief of Staff Bot has the finding and is writing the request…",
+       done: apClean, active: dqDec, human: true, link: ["Data Steward's approval · Slack", url("approved_cleanup") || url("slack_dq_decision")]},
+      {k: "bot", w: "Data Quality Bot", t: cleaned ? `Cleaned the data: MLR ${mlr != null ? "back to " + (+mlr).toFixed(1) + "%, " : ""}in band` : "Cleans the data (only the copies)",
+       h: [...hopsOf(cleanH.filter(x => x.from === "cos")), ...(tRem || cleanH.length || liveTo("dq", tClean) ? [["act", "dq", "snow"]] : []), ...hopsOf(cleanH.filter(x => x.from === "dq"))],
+       d: cleaned ? "No pricing action needed." : tRem || cleanH.length ? "Quarantining the duplicate lines and rerunning the close in Snowflake…" : "The Chief of Staff Bot is passing the approval to the Data Quality Bot…",
+       done: cleaned, active: apClean},
+      {k: "human", w: "Code owner", t: "Reviews and approves the code change", h: ["ok", "co", "gh"], ask: ["ask", "fix", "co"], d: merged ? "Approved and merged in GitHub." : "Review requested on GitHub. A person signs off on every change before it ships.", done: merged, active: prOpen, par: !cleaned, human: true, link: ["Code owner's review · GitHub", url("pr")]},
+      {k: "sys", w: "Release", t: "Ships the fix to production", h: ["act", "gh", "snow"], d: deployed ? "The same file would now be rejected." : "CI/CD is deploying the guarded intake to production…", done: deployed, active: merged && (deploying || deployed), link: ["Release to production · CI/CD", url("deploy_run")]},
     ]);
     if (resent) mlrSet("dup", mlr);
     chip("#s-dup", 0, url("slack_dq_decision")); chip("#s-dup", 1, url("jira")); chip("#s-dup", 2, url("pr")); chip("#s-dup", 3, url("deploy_run"));
@@ -395,15 +443,36 @@
     const pricH = spikeH.filter(x => ["trend", "res", "fin"].includes(x.to) || ["trend", "res", "fin"].includes(x.from));
     // answered: a new Data Quality -> Chief of Staff message, OR its in-thread reply, which leaves no new conversation but is
     // proven by the Chief of Staff briefing pricing (its rules allow that only after a clean verdict; run 2026-12-24)
-    const dqClean = spikeH.some(x => x.from === "dq" && x.to === "cos") || pricH.some(x => x.from === "cos");
+    // the Trend Bot is often briefed together with the Data Quality Bot (run 2026-12-27 23:31), so only a brief to Reserving
+    // (pricing, which its rules allow only after a clean verdict) counts as that proof, not any specialist's brief
+    const dqClean = spikeH.some(x => x.from === "dq" && x.to === "cos") || pricH.some(x => x.from === "cos" && ["res", "fin"].includes(x.to)) || priced;
+    const alerted2 = alertedAt(tFeb) || spikeH.some(x => x.from === "cos"), briefDq2 = dqH.some(x => x.from === "cos");
+    // who really took part in pricing, in the order the Chief of Staff Bot briefed them (2026-12-27: the card named FinOps,
+    // which was never used, and showed no Reserving hop while Reserving was pricing)
+    const pricBots = [...new Set(pricH.filter(x => x.from === "cos").map(x => x.to))], pricLive = pricBots.filter(b => liveTo(b, tFeb));
+    const replied = b => pricH.some(x => x.from === b);
+    const optFloor = S.options.filter(o => o.BELOW_FLOOR_FLAG).length;
+    const PRIC_DO = {trend: "finding the cost drivers in Snowflake", res: "building and pricing options in MLR points and dollars", fin: "checking the compute cost"};
+    const pricNow = pricLive.length ? pricLive : pricBots.filter(b => !replied(b)).slice(-1);
     $("#title-spike").textContent = dqClean ? "A real cost spike, not bad data." : "A new month closes. MLR jumps again.";
     $("#lede-spike").textContent = dqClean
       ? "The Data Quality Bot found the February claims clean, so this is real cost. The Specialist Bots price the options, and the fix happens upstream, with the UM team, where the work really lives."
       : "Same question first: the Chief of Staff Bot asks the Data Quality Bot whether this is a data problem or real cost. Only then do the Specialist Bots price options, and the fix happens upstream, with the UM team, where the work really lives.";
     flow($("#f-spike"), [
       {k: "sys", w: "Event", t: "February close: new claims land for the month", h: null, actor: "snow", d: "New claims land for the month. Whether it is a data problem or real cost is for the Data Quality Bot to find out.", done: febDone, active: running("feb_close")},
-      {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert, asks the Data Quality Bot first", h: [...(febDone && breach ? [["event", "snow", "cos"]] : []), ...(dqH.some(x => x.from === "cos") ? hopsOf(dqH.filter(x => x.from === "cos")) : febDone && breach ? [["brief", "cos", "dq"]] : []), ...(dqH.length ? [["act", "dq", "snow"]] : []), ...hopsOf(dqH.filter(x => x.from === "dq")), ...(dqClean && !dqH.some(x => x.from === "dq") ? [["reply", "dq", "cos"]] : [])], d: dqClean ? "The Data Quality Bot reports the February claims are clean, so this is real cost. Only then does pricing start." : "No answer yet: the Data Quality Bot checks the February claims before anyone prices options.", done: dqClean, active: febDone && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
-      {k: "bot", w: "Trend, Reserving + FinOps Bots", t: "Find the drivers, build and price options in MLR points and dollars", h: [...hopsOf(pricH.filter(x => x.from === "cos")), ...[...new Set(pricH.map(x => x.from === "cos" ? x.to : x.from))].map(b => ["act", b, "snow"]), ...hopsOf(pricH.filter(x => x.to === "cos"))], d: `Best: steer infusions to lower-cost sites${opt1.LANDING_MLR_FORWARD ? ", lands at " + (+opt1.LANDING_MLR_FORWARD).toFixed(1) + "%" : ""}. One option would break the 85% floor, so it's refused.`, done: priced && optDec, active: dqClean && pricH.length > 0},
+      {k: "bot", w: "Chief of Staff Bot", t: "Gets the goal alert, asks the Data Quality Bot first",
+       h: [...(alerted2 ? [["event", "snow", "cos"]] : []), ...hopsOf(dqH.filter(x => x.from === "cos")), ...(briefDq2 ? [["act", "dq", "snow"]] : []), ...hopsOf(dqH.filter(x => x.from === "dq")), ...(dqClean && briefDq2 && !dqH.some(x => x.from === "dq") ? [["reply", "dq", "cos"]] : [])],
+       d: dqClean ? "The Data Quality Bot reports the February claims are clean, so this is real cost. Only then does pricing start."
+         : briefDq2 ? "The Data Quality Bot is checking the February claims in Snowflake. Nobody prices options before it answers."
+         : alerted2 ? "Got the goal alert. It is deciding the next step…" : "MLR is out of the band. The goal watch on Snowflake is alerting the Chief of Staff Bot…",
+       done: dqClean, active: febDone && breach, link: ["Chief of Staff Bot's plan · Slack", url("slack_plan")]},
+      {k: "bot", w: pricBots.length ? names(pricBots) : "Specialist Bots", t: priced ? `Priced ${S.options.length} option${S.options.length === 1 ? "" : "s"} in MLR points and dollars` : "Find the drivers, build and price options",
+       // each hop when its real message lands; a bot's Snowflake work while it is briefed and has not reported back
+       h: [...hopsOf(pricH.filter(x => x.from === "cos")), ...pricBots.filter(b => !replied(b) || (b === "res" && priced) || liveTo(b, tFeb)).map(b => ["act", b, "snow"]), ...hopsOf(pricH.filter(x => x.from !== "cos"))],
+       d: priced ? `Best: ${opt1.NAME ? esc(opt1.NAME).toLowerCase() : S.options[0].NAME}${opt1.LANDING_MLR_FORWARD != null ? ", lands at " + (+opt1.LANDING_MLR_FORWARD).toFixed(1) + "%" : ""}${optFloor ? `. ${optFloor} would break the 85% floor, so ${optFloor === 1 ? "it is" : "they are"} refused` : ""}.`
+         : pricNow.length ? `The ${names(pricNow)} ${pricNow.length > 1 ? "are" : "is"} ${pricNow.map(b => PRIC_DO[b] || "working").join(" and ")}…`
+         : pricBots.length ? "Reported back to the Chief of Staff Bot, which is deciding the next step…" : "Waiting for the Chief of Staff Bot's brief.",
+       done: priced && optDec, active: pricH.length > 0, par: !dqClean},   // runs alongside the data check when briefed together
       {k: "human", w: "Chief Actuary", h: ["ok", "ca", "cos"], ask: ["ask", "cos", "ca"], t: "Approves " + (opt1.NAME ? "the " + opt1.NAME.toLowerCase() + " option" : "the recommended option") + (okAt("approved_options") ? " · " + okAt("approved_options") : ""), d: "The Chief of Staff Bot brings her every option, priced. The decision stays with her.", done: apOpt, active: optDec, human: true, link: ["Chief Actuary's decision · Slack", url("approved_options") || url("slack_options_decision")]},
       {k: "bot", w: "Chief of Staff Bot", t: "Hands it to the UM team", h: ["act", "cos", "umapp"], d: "Upstream, where utilization management really runs.", done: !!act, active: apOpt},
       {k: "human", w: "UM Director", t: "Accepts the new policy", h: ["ok", "um", "umapp"], ask: ["ask", "umapp", "um"], d: "The UM Director makes the call, in the team's own system.", done: accepted, active: !!act, human: true, link: ["UM Director's decision · UM application", url("plan_ops_url")]},
@@ -420,7 +489,7 @@
     $("#b-spike").disabled = !S.gates.feb_close || running("feb_close") || !p1Done;
     $("#b-spike").hidden = febDone && !running("feb_close");
     $("#h-spike").textContent = !p1Done && !febDone ? p1Why : !febDone ? "Scenario 2: the February close." :
-      !optDec ? "The Specialist Bots are pricing options…" : !apOpt ? "Waiting on the Chief Actuary's decision." : !act ? "Approved. The Chief of Staff Bot is handing it to the UM team…" : !accepted ? "Waiting on the UM Director's decision." :
+      !optDec ? (priced ? "Options priced. The Chief of Staff Bot is writing the decision…" : dqClean ? "The Specialist Bots are pricing options…" : "The bots are working…") : !apOpt ? "Waiting on the Chief Actuary's decision." : !act ? "Approved. The Chief of Staff Bot is handing it to the UM team…" : !accepted ? "Waiting on the UM Director's decision." :
       !monitored ? "Activating the policy and setting up monitoring…" : !epi ? "Policy live. MLR comes down as the savings arrive, close by close (simulated)." : inBand ? "Back in the band, close by close." : "Still above the band after three closes.";
 
     // "Live from the team": real posts (Slack) for this part of the story, since the presenter started it
@@ -447,6 +516,7 @@
 
     // "What's happening now" bar: the one thing the presenter needs to know, from live state
     const nowSet = (kind, who, what, link) => {
+      const l = NOWT[NOWT.length - 1]; if (!l || l.who !== who || l.what !== what) { NOWT.push({t: Date.now(), who, what}); if (NOWT.length > 2000) NOWT.shift(); }
       const n = $("#now"); n.className = "now " + kind; $("#nowwho").textContent = who; $("#nowwhat").textContent = what;
       const a = $("#nowlink"); a.hidden = !link; if (link) a.href = link;
     };
@@ -479,10 +549,12 @@
     else if (!goalsLive) nowSet("bots", `${owner()} approved at ` + okAt("approved_goal"), "The Chief of Staff Bot is making the goal live…", url("approved_goal"));
     else if (!resent && !running("feed_resend")) nowSet("press", "Your move", "The goal is live. Start Scenario 1: the vendor resends a claims file.");
     else if (!breach && !dqDec) nowSet("bots", "Simulated", "The vendor's file is loading…");
-    else if (!toDq.length && !dqDec) nowSet("bots", "Goal alert → Chief of Staff Bot", "MLR left the band. It is asking the Data Quality Bot: data problem or real cost?", url("slack_plan"));
-    else if (!dqDec) nowSet("bots", "Data Quality Bot", jira ? "found the duplicates, logged " + ((F("jira").value || "").split(" ")[0] || "a data incident") + ", and is reporting back…" : "is checking the claims data…", url(jira ? "jira" : "slack_plan"));
-    else if (!apClean) nowSet("human", "Waiting on the Data Steward", prOpen ? "to approve the cleanup (via Slack). In parallel, the code fix is ready for review." : "to approve the cleanup (via Slack). In parallel, the Fix-it Bot is preparing the code fix…", url("slack_dq_decision"));
-    else if (!cleaned) nowSet("bots", "Data Steward approved at " + okAt("approved_cleanup"), "The Data Quality Bot is cleaning the data…", url("approved_cleanup"));
+    else if (!alerted1 && !dqFound && !dqDec) nowSet("bots", "Goal watch", `MLR left the band (${(+mlr).toFixed(1)}%). The goal watch is alerting the Chief of Staff Bot…`);
+    else if (!briefDq && !dqFound && !dqDec) nowSet("bots", "Chief of Staff Bot", `got the goal alert (MLR ${(+mlr).toFixed(1)}%, out of band) and is deciding the next step…`, url("slack_plan"));
+    else if (!dqFound && !dqDec) nowSet("bots", "Data Quality Bot", "was asked “data problem or real cost?” and is checking the new claims in Snowflake…", url("slack_plan"));
+    else if (!dqDec) nowSet("bots", "Chief of Staff Bot", `has the Data Quality Bot's finding (${dqWhat}${jkey ? ", " + jkey : ""}) and is asking the Data Steward to approve the cleanup…`, url(jira ? "jira" : "slack_plan"));
+    else if (!apClean) nowSet("human", "Waiting on the Data Steward", prOpen ? "to approve the cleanup (via Slack). In parallel, the code fix is ready for review." : fixStarted ? "to approve the cleanup (via Slack). In parallel, the Fix-it Bot is preparing the code fix…" : "to approve the cleanup (via Slack).", url("slack_dq_decision"));
+    else if (!cleaned) nowSet("bots", "Data Steward approved" + (okAt("approved_cleanup") ? " at " + okAt("approved_cleanup") : ""), tRem || cleanH.length ? "The Data Quality Bot is cleaning the data…" : "The Chief of Staff Bot is passing the approval to the Data Quality Bot…", url("approved_cleanup"));
     else if (!prOpen && !fixStarted) nowSet("bots", "Chief of Staff Bot", "is briefing the Fix-it Bot on the code fix…");
     else if (!prOpen) nowSet("bots", "Fix-it Bot", "is preparing a code fix so it can't happen again…");
     else if (!merged) nowSet("human", "Waiting on the code owner", "to review and approve the code change (via GitHub)", url("pr"));
@@ -491,9 +563,13 @@
     else if (!febDone && !running("feb_close") && !p1Done) nowSet("bots", "Finishing Part 1", p1Why);
     else if (!febDone && !running("feb_close")) nowSet("press", "Your move", "Scenario 1 is fixed and protected. Start Scenario 2: the February close.");
     else if (!breach && !optDec) nowSet("bots", "Simulated", "The February close is loading…");
-    else if (!dqClean && !optDec) nowSet("bots", dqH.length ? "Data Quality Bot" : "Goal alert → Chief of Staff Bot", dqH.length ? "is checking the February claims data. Pricing waits for it…" : "MLR left the band again. It is asking the Data Quality Bot: data problem or real cost?", url("slack_plan"));
-    else if (!optDec && !pricH.some(x => x.from === "cos")) nowSet("bots", "Chief of Staff Bot", "The data is clean, so this is real cost: it is briefing the pricing bots…", url("slack_plan"));
-    else if (!optDec) nowSet("bots", "Trend, Reserving + FinOps Bots", "are pricing the options in MLR points and dollars…", url("slack_plan"));
+    else if (!dqClean && !optDec && !alerted2) nowSet("bots", "Goal watch", `MLR left the band again (${(+mlr).toFixed(1)}%). The goal watch is alerting the Chief of Staff Bot…`);
+    else if (!dqClean && !optDec && !briefDq2) nowSet("bots", "Chief of Staff Bot", `got the goal alert (MLR ${(+mlr).toFixed(1)}%) and is deciding the next step…`, url("slack_plan"));
+    else if (!dqClean && !optDec) nowSet("bots", "Data Quality Bot", "is checking the February claims data. Pricing waits for it…" + (pricNow.length ? ` In parallel, the ${names(pricNow)} ${pricNow.length > 1 ? "are" : "is"} ${pricNow.map(b => PRIC_DO[b] || "working").join(" and ")}.` : ""), url("slack_plan"));
+    else if (!optDec && !pricH.some(x => x.from === "cos")) nowSet("bots", "Chief of Staff Bot", "The data is clean, so this is real cost: it is deciding who prices the options…", url("slack_plan"));
+    else if (!optDec && priced) nowSet("bots", "Chief of Staff Bot", `has ${S.options.length} priced option${S.options.length === 1 ? "" : "s"} from the Reserving Bot and is writing the decision for the Chief Actuary…`, url("slack_plan"));
+    else if (!optDec && pricNow.length) nowSet("bots", names(pricNow), `${pricNow.length > 1 ? "are" : "is"} ${pricNow.map(b => PRIC_DO[b] || "working").join(" and ")}…`, url("slack_plan"));
+    else if (!optDec) nowSet("bots", "Chief of Staff Bot", `heard back from the ${names(pricBots)} and is deciding the next step…`, url("slack_plan"));
     else if (!apOpt) nowSet("human", "Waiting on the Chief Actuary", "to decide on the options (via Slack)", url("slack_options_decision"));
     else if (!act) nowSet("bots", "Chief Actuary approved at " + okAt("approved_options"), "The Chief of Staff Bot is handing it to the UM team…", url("approved_options"));
     else if (!accepted) nowSet("human", "Waiting on the UM Director", "to accept the new policy (via the UM application)", url("plan_ops_url"));
@@ -578,5 +654,5 @@
   setTheme(localStorage.getItem("gdx.theme.v2") || "dark"); fsLabel();   // dark by default (Jeevan 2026-12-24); new key so an old "light" choice does not stick
   show(cur);
   refresh(); setInterval(refresh, 2000);
-  window.gdx = {state: () => S, show};
+  window.gdx = {state: () => S, show, trace: since => TRACE.filter(x => !since || x.t >= since), now: since => NOWT.filter(x => !since || x.t >= since)};
 })();

@@ -1254,6 +1254,7 @@ def dq_incident():
     after = {"mlr_now": sc[1][0], "dup_paid_usd": int(e["DUP_PAID"]), "mlr_after_removal": DAY0["mlr"],
              "in_band_after_removal": 86 <= DAY0["mlr"] <= 87,
              "note": "mlr_after_removal is the MLR once the cleanup reruns the close (IBNR included); quote it, never a paid-only estimate"}
+    push_dq_finding(e)
     found = jira_issues(f'project = COCD AND labels = "gd-demo" AND summary ~ "{DUP_BATCH}" AND statusCategory != Done')
     if found:
         k = found[0]["key"]
@@ -1278,6 +1279,16 @@ def dq_incident():
     print(json.dumps({"key": k, "url": JIRA_BROWSE + k, "reused": False, "dup_lines": int(e["DUP_LINES"]),
                       "original_batch": e["ORIGINAL_BATCH"], "op_pmpm_now": sc[2][0], **after}))
     return 0
+
+
+def push_dq_finding(e):
+    """The console shows what the Data Quality Bot actually found, the moment its check finds it (2026-12-27: the DQ step
+    read 'No answer yet' long after DQ had reported). Best effort: the check itself never fails on the console write."""
+    try:
+        set_facts(_Sf(), {"dq_finding": (json.dumps({"lines": int(e["DUP_LINES"]), "batch": e["DUP_BATCH"], "original": e["ORIGINAL_BATCH"],
+                                                     "paid": int(e["DUP_PAID"]), "at": int(time.time())}), None)})
+    except Exception as x:  # noqa: BLE001
+        print(time.strftime("%H:%M:%S"), "push fact dq_finding:", str(x)[:200], file=sys.stderr, flush=True)
 
 
 def remediate(key, approval="Claims Data Steward approved the [Decision] in #demo-gd-data-steward"):
